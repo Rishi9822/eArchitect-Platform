@@ -1,0 +1,60 @@
+import { LIMITS } from '../lib/limits.js'
+import { PROGRAMME_PRESETS, PLOT_PRESETS, room } from '../lib/presets.js'
+import { ROOM_TYPES } from '../lib/limits.js'
+
+export function projectReducer(state, action) {
+  switch (action.type) {
+    case 'load':
+      return action.project
+    case 'rename':
+      return { ...state, name: action.name.slice(0, 80) }
+    case 'plot/setPoints':
+      return { ...state, plot: { ...state.plot, points: action.points.slice(0, LIMITS.MAX_PLOT_VERTICES) } }
+    case 'plot/movePoint':
+      return {
+        ...state,
+        plot: {
+          ...state.plot,
+          points: state.plot.points.map((p, i) => (i === action.index ? { x: action.x, y: action.y } : p)),
+        },
+      }
+    case 'plot/insertPoint': {
+      if (state.plot.points.length >= LIMITS.MAX_PLOT_VERTICES) return state
+      const points = [...state.plot.points]
+      points.splice(action.index, 0, { x: action.x, y: action.y })
+      return { ...state, plot: { ...state.plot, points } }
+    }
+    case 'plot/removePoint': {
+      if (state.plot.points.length <= LIMITS.MIN_PLOT_VERTICES) return state
+      return { ...state, plot: { ...state.plot, points: state.plot.points.filter((_, i) => i !== action.index) } }
+    }
+    case 'plot/preset': {
+      const preset = PLOT_PRESETS.find((p) => p.id === action.id)
+      if (!preset) return state
+      return { ...state, plot: { ...state.plot, points: preset.points.map((p) => ({ ...p })) } }
+    }
+    case 'plot/set':
+      return { ...state, plot: { ...state.plot, ...action.patch } }
+    case 'rooms/add': {
+      if (state.rooms.length >= LIMITS.MAX_ROOM_ENTRIES) return state
+      const t = ROOM_TYPES.find((x) => x.value === (action.roomType ?? 'bedroom')) ?? ROOM_TYPES[0]
+      return { ...state, rooms: [...state.rooms, room(t.value, 1, t.defaultArea)] }
+    }
+    case 'rooms/update':
+      return { ...state, rooms: state.rooms.map((r) => (r.key === action.key ? { ...r, ...action.patch } : r)) }
+    case 'rooms/remove':
+      return { ...state, rooms: state.rooms.filter((r) => r.key !== action.key) }
+    case 'rooms/preset': {
+      const preset = PROGRAMME_PRESETS.find((p) => p.id === action.id)
+      return preset ? { ...state, rooms: preset.build() } : state
+    }
+    case 'entrance/set':
+      return { ...state, entrance: { ...state.entrance, ...action.patch } }
+    case 'preferences/set':
+      return { ...state, preferences: { ...state.preferences, ...action.patch } }
+    case 'candidateCount':
+      return { ...state, candidateCount: action.value }
+    default:
+      return state
+  }
+}
