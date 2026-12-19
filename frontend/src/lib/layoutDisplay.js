@@ -29,3 +29,28 @@ export function roomLabels(rooms) {
   }
   return out
 }
+
+const typeName = (t) => (t === 'corridor' ? 'Passage' : ROOM_LABELS[t] ?? String(t).replace(/_/g, ' '))
+const KIND_ORDER = { required: 0, avoid: 1, preferred: 2 }
+
+/**
+ * Turn the engine's adjacency breakdown into plain-language checks.
+ * Rules that are not met come first, then the required ones.
+ */
+export function adjacencyChecks(breakdown) {
+  if (!Array.isArray(breakdown)) return []
+  return breakdown
+    .filter((b) => Array.isArray(b?.pair) && b.pair.length === 2 && KIND_ORDER[b.kind] !== undefined)
+    .map((b) => {
+      const [a, c] = b.pair.map(typeName)
+      const partial = !b.satisfied && b.kind !== 'avoid' && Number(b.fraction) > 0
+      return {
+        key: `${b.kind}:${b.pair.join('-')}`,
+        kind: b.kind,
+        ok: !!b.satisfied,
+        partial,
+        text: b.kind === 'avoid' ? `${a} kept away from ${c.toLowerCase()}` : `${a} next to ${c.toLowerCase()}`,
+      }
+    })
+    .sort((x, y) => Number(x.ok) - Number(y.ok) || KIND_ORDER[x.kind] - KIND_ORDER[y.kind])
+}
