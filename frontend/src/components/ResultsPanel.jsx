@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { exportJson, exportPng, exportSvg } from '../lib/export.js'
-import { roomLabels, zoneOf } from '../lib/layoutDisplay.js'
+import { adjacencyChecks, roomLabels, zoneOf } from '../lib/layoutDisplay.js'
 import { fmtNumber, fmtPercent, sqmToSqft } from '../lib/units.js'
 import LayoutViewer from './LayoutViewer.jsx'
 import WarningsList from './WarningsList.jsx'
@@ -58,6 +58,8 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
   const scoreEntries = Object.entries(candidate.score)
     .filter(([k, v]) => k in SCORE_LABELS && typeof v === 'number')
     .sort((a, b) => a[1] - b[1])
+
+  const adjacency = adjacencyChecks(candidate.score.adjacency_breakdown)
 
   return (
     <div className="space-y-4">
@@ -164,6 +166,27 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
           )}
         </Card>
       </div>
+
+      {adjacency.length > 0 && (
+        <Card title="Room adjacency" className="no-print">
+          <ul className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+            {adjacency.map((c) => (
+              <li key={c.key} className="flex items-start gap-2 text-gray-300">
+                <span
+                  aria-label={c.ok ? 'met' : c.partial ? 'partly met' : 'not met'}
+                  className={c.ok ? 'text-emerald-400' : c.partial ? 'text-amber-400' : 'text-red-400'}
+                >
+                  {c.ok ? '✓' : c.partial ? '◐' : '✗'}
+                </span>
+                <span>
+                  {c.text}
+                  {c.kind === 'required' && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-gray-500">essential</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card title="Room schedule" className="no-print">
         <div className="overflow-x-auto">

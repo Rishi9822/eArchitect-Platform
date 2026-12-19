@@ -1,4 +1,4 @@
-import { LIMITS, ROOM_TYPES, ZONES, ENTRANCE_SIDES } from '../lib/limits.js'
+import { LIMITS, ROOM_TYPES, ZONES, ENTRANCE_SIDES, entranceSideLabel } from '../lib/limits.js'
 import { PROGRAMME_PRESETS } from '../lib/presets.js'
 import { fmtNumber, sqftToSqm, sqmToSqft } from '../lib/units.js'
 import { Button, Card, Field, NumberInput, Alert } from './ui.jsx'
@@ -52,11 +52,11 @@ export default function ProgrammePanel({ project, dispatch, validation, plotArea
       <div className="space-y-4">
         <Card title="Entrance">
           <div className="space-y-3">
-            <Field label="Entrance side">
+            <Field label="Entrance side" hint="Left and right are as seen from inside the house, looking at the road. The car bay is placed beside the entrance.">
               {(id, cls) => (
                 <select id={id} className={cls} value={entrance.side} onChange={(e) => dispatch({ type: 'entrance/set', patch: { side: e.target.value } })}>
                   {ENTRANCE_SIDES.map((s) => (
-                    <option key={s} value={s}>{s === 'front' ? 'Front (road side)' : s[0].toUpperCase() + s.slice(1)}</option>
+                    <option key={s} value={s}>{entranceSideLabel(s, project.plot.roadSide)}</option>
                   ))}
                 </select>
               )}

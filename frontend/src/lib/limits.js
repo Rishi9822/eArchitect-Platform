@@ -39,5 +39,23 @@ export const ROOM_LABELS = Object.freeze(
 export const ZONES = ['public', 'private', 'service', 'parking']
 export const SIDES = ['north', 'east', 'south', 'west']
 export const ENTRANCE_SIDES = ['front', 'left', 'right', 'back']
+
+// "Left"/"right" are measured standing inside the house looking at the road,
+// so which compass side they mean depends on where the road is.
+const COMPASS = ['north', 'east', 'south', 'west']
+const SIDE_QUARTER_TURNS = { front: 0, right: 1, back: 2, left: 3 }
+
+export function entranceSideCompass(side, roadSide) {
+  const base = COMPASS.indexOf(roadSide)
+  const turns = SIDE_QUARTER_TURNS[side]
+  if (base < 0 || turns === undefined) return null
+  return COMPASS[(base + turns) % 4]
+}
+
+export function entranceSideLabel(side, roadSide) {
+  const compass = entranceSideCompass(side, roadSide)
+  const name = side === 'front' ? 'Front (road side)' : side[0].toUpperCase() + side.slice(1)
+  return compass ? `${name} - ${compass} side` : name
+}
 export const CITIES = ['Nagpur'] // the estimator currently only has rates for Nagpur
 export const FINISH_TIERS = ['standard', 'premium', 'luxury']
