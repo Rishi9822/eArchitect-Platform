@@ -1,19 +1,29 @@
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
+import Shell from './components/Shell.jsx'
+import EditorPage from './pages/EditorPage.jsx'
+import ProjectsPage from './pages/ProjectsPage.jsx'
+import QuickEstimatePage from './pages/QuickEstimatePage.jsx'
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<Shell />}>
+        <Route index element={<ProjectsPage />} />
+        <Route path="project/:id" element={<EditorPage />} />
+        <Route path="estimate" element={<QuickEstimatePage />} />
+        <Route path="*" element={<p className="text-sm text-gray-400">Page not found.</p>} />
+      </Route>
+    </Routes>
+  )
+}
+
 export default function App() {
   return (
-    <main className="min-h-screen bg-[#0B0E14] text-gray-100 flex items-center justify-center">
-      <div className="text-center">
-        <p className="text-sm text-indigo-400 font-medium mb-2">
-          eArchitect Platform
-        </p>
-
-        <h1 className="text-4xl font-bold tracking-tight">
-          Frontend Foundation
-        </h1>
-
-        <p className="mt-3 text-gray-400">
-          React + Vite + Tailwind CSS v4
-        </p>
-      </div>
-    </main>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </ErrorBoundary>
   )
 }

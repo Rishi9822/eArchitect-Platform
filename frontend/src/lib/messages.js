@@ -1,0 +1,67 @@
+// Human-readable text for engine warning/error codes.
+const WARNINGS = {
+  OPTIONAL_ROOM_OMITTED: (w) => ({
+    title: 'Parking was left out',
+    body: 'No parking bay fits this plot shape together with the rest of the programme. The other rooms are unaffected.',
+    detail: w?.details,
+  }),
+  PROGRAM_DEGRADED: () => ({
+    title: 'A smaller programme was planned',
+    body: 'The full programme did not fit this plot, so the engine planned a reduced version (fewer bedrooms or no dining). Try a larger plot, smaller setback or fewer rooms for the full programme.',
+  }),
+  ENTRANCE_WIDTH_CLAMPED: () => ({
+    title: 'Entrance width reduced',
+    body: 'Entrances wider than 2.4 m are not planned; the width was reduced to 2.4 m.',
+  }),
+  FEWER_THAN_3_DISTINCT_VALID: () => ({
+    title: 'Fewer than 3 distinct layouts',
+    body: 'This plot only allows a limited number of genuinely different valid layouts, so fewer options are shown.',
+  }),
+}
+
+export function describeWarning(w) {
+  const code = w?.code ?? 'WARNING'
+  const make = WARNINGS[code]
+  if (make) return { code, ...make(w) }
+  return { code, title: code.replace(/_/g, ' ').toLowerCase(), body: w?.message ?? '' }
+}
+
+const ERRORS = {
+  INVALID_REQUEST: {
+    title: 'The engine rejected the input',
+    body: 'Some values are outside the supported limits. Check the plot and room list.',
+  },
+  LAYOUT_INFEASIBLE: {
+    title: 'The programme does not fit this plot',
+    body: 'No valid layout exists for these rooms on this plot after the setback. Reduce the number or size of rooms, lower the setback, or use a larger plot.',
+  },
+  REQUEST_TIMEOUT: {
+    title: 'Generation took too long',
+    body: 'The engine stopped after its time limit. Try a simpler plot outline or fewer rooms.',
+  },
+  INTERNAL_ERROR: {
+    title: 'The engine hit an unexpected problem',
+    body: 'Nothing was generated. You can retry; if it keeps happening, report the reference below.',
+  },
+  NETWORK: {
+    title: 'Cannot reach the layout engine',
+    body: 'Check that the engine is running and the proxy target is correct.',
+  },
+  TIMEOUT: {
+    title: 'No response from the engine',
+    body: 'The request timed out in the browser. Try again.',
+  },
+  BAD_RESPONSE: {
+    title: 'Unexpected response',
+    body: 'The engine returned data this app does not understand.',
+  },
+}
+
+export function describeError(err) {
+  const code = err?.code ?? 'INTERNAL_ERROR'
+  const base = ERRORS[code] ?? {
+    title: 'Request failed',
+    body: err?.message ?? 'Something went wrong.',
+  }
+  return { code, ...base, errorId: err?.details?.error_id, fieldErrors: err?.details?.errors }
+}
