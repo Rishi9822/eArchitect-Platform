@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react'
 import { exportDxf, exportJson, exportPng, exportSvg } from '../lib/export.js'
-import { addedSpacesNote, adjacencyChecks, layoutKind, roomLabels, withRoomNames, zoneOf } from '../lib/layoutDisplay.js'
+import { addedSpacesNote, adjacencyChecks, hasSpareLand, layoutKind, leftOutWarnings, roomLabels, withRoomNames, zoneOf } from '../lib/layoutDisplay.js'
 import { fmtNumber, fmtPercent, sqmToSqft } from '../lib/units.js'
 import EditPanel from './EditPanel.jsx'
 import LayoutViewer from './LayoutViewer.jsx'
+import PlanThumb from './PlanThumb.jsx'
 import VastuCard from './VastuCard.jsx'
 import WarningsList from './WarningsList.jsx'
-import { Alert, Badge, Button, Card, Stat } from './ui.jsx'
+import { Alert, Badge, Button, Card, Choice, Stat } from './ui.jsx'
 
 const SCORE_LABELS = {
   buildable_utilization: 'Plot use',
@@ -27,6 +28,13 @@ const SCORE_LABELS = {
   constraint_compliance: 'Rule compliance',
 }
 
+const EXPORTS = [
+  ['png', 'Picture, for sharing'],
+  ['pdf', 'Opens the print window, where you can save a PDF'],
+  ['dxf', 'For AutoCAD and other CAD programs'],
+  ['svg', 'Drawing that stays sharp at any size'],
+  ['json', 'The plan as data'],
+]
 
 export default function ResultsPanel({ result, selectedId, onSelect, projectName, onEstimate, editing = null }) {
   const [units, setUnits] = useState('sqft')
@@ -69,38 +77,32 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
     : null
   const unfurnished = (candidate.validation.warnings ?? []).filter((w) => w?.code === 'FURNITURE_DOES_NOT_FIT')
   const addedNote = addedSpacesNote(candidate)
+  const leftOut = leftOutWarnings(candidate, result.warnings)
   const adjacency = adjacencyChecks(candidate.score.adjacency_breakdown)
 
   return (
     <div className="space-y-4">
       <WarningsList warnings={result.warnings} />
 
-      <div className="no-print grid gap-3 sm:grid-cols-3">
+      <div className="no-print grid gap-3 sm:grid-cols-2 lg:grid-cols-3" role="group" aria-label="Layout options">
         {candidates.map((original, i) => {
           const changed = editing?.editedPlan(original.id) ?? null
           const c = changed ?? original
           const active = original.id === base.id
           return (
-            <button
-              key={original.id}
-              type="button"
-              onClick={() => { setPicked([]); onSelect(original.id) }}
-              aria-pressed={active}
-              className={`rounded-xl border p-3 text-left transition-colors ${
-                active ? 'border-indigo-400/70 bg-indigo-500/10' : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-gray-100">
-                  Option {i + 1}{changed && <span className="ml-1.5 text-xs font-medium text-violet-300">edited</span>}
-                </span>
-                <Badge tone={c.validation.valid ? 'good' : 'bad'}>{c.validation.valid ? 'Valid' : 'Issues'}</Badge>
-              </div>
-              <p className="mt-1 text-xs text-gray-400">{layoutKind(c)}</p>
-              <p className="mt-2 text-xs text-gray-300">
-                Score {fmtNumber((c.score.overall ?? 0) * 100, 0)} / 100 · {fmtNumber(c.measurements.built_up_area_sqft, 0)} sq ft built
-              </p>
-            </button>
+            <Choice key={original.id} active={active} className="!p-4" onClick={() => { setPicked([]); onSelect(original.id) }}>
+              <PlanThumb plot={result.plot.boundary} rooms={c.rooms} className="mb-3 h-40 w-full" />
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-auto text-base font-semibold text-plum-800">Option {i + 1}</span>
+                {changed && <Badge tone="info">edited</Badge>}
+                {!c.validation.valid && <Badge tone="bad">Has issues</Badge>}
+                {candidates.length > 1 && original.id === result.best_candidate_id && <Badge tone="accent">Best match</Badge>}
+              </span>
+              <span className="mt-1 block text-sm text-ash-700">{layoutKind(c)}</span>
+              <span className="mt-2 block text-sm text-ash-700">
+                {c.rooms.length} spaces · {area(c.measurements.built_up_area_sqm)} built · score {fmtNumber((c.score.overall ?? 0) * 100, 0)} / 100
+              </span>
+            </Choice>
           )
         })}
       </div>
@@ -108,32 +110,26 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
       <Card
         title={`Floor plan · Option ${candidates.indexOf(base) + 1}${editing?.edited ? ' (edited)' : ''}`}
         actions={
-          <div className="no-print flex flex-wrap items-center gap-1.5">
-            <div className="mr-2 inline-flex rounded-lg bg-white/5 p-0.5 text-xs" role="group" aria-label="Units">
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-ash-300 p-0.5 text-xs" role="group" aria-label="Units">
               {['sqft', 'sqm'].map((u) => (
                 <button
                   key={u}
                   type="button"
                   aria-pressed={units === u}
                   onClick={() => setUnits(u)}
-                  className={`rounded-md px-2 py-1 ${units === u ? 'bg-indigo-500 text-white' : 'text-gray-300'}`}
+                  className={`cursor-pointer rounded-md px-2 py-1 focus-visible:outline-2 focus-visible:outline-clay-500 ${units === u ? 'bg-plum-700 text-white' : 'text-ash-700 hover:bg-ash-100'}`}
                 >
                   {u === 'sqft' ? 'sq ft' : 'm²'}
                 </button>
               ))}
             </div>
-            {editing && !editMode && <Button size="sm" variant="primary" onClick={() => setEditMode(true)}>Edit plan</Button>}
-            {['png', 'svg', 'pdf', 'dxf', 'json'].map((k) => (
-              <Button key={k} size="sm" title={k === 'dxf' ? 'For AutoCAD and other CAD programs' : undefined} disabled={exporting !== null} onClick={() => runExport(k)}>
-                {k.toUpperCase()}
-              </Button>
-            ))}
-            {onEstimate && (
-              <Button size="sm" variant="primary" onClick={onEstimate}>Estimate cost →</Button>
-            )}
+            {editing && !editMode && <Button size="sm" onClick={() => setEditMode(true)}>Edit plan</Button>}
+            {onEstimate && <Button size="sm" onClick={onEstimate}>Estimate cost →</Button>}
           </div>
         }
       >
+        {leftOut.length > 0 && <div className="mb-3"><WarningsList warnings={leftOut} /></div>}
         {exportError && <Alert tone="bad" title="Export failed">{exportError}</Alert>}
         {edit && (
           <EditPanel
@@ -142,9 +138,23 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
           />
         )}
         <LayoutViewer result={result} candidate={candidate} units={units} svgRef={svgRef} edit={edit} />
-        {addedNote && <p className="mt-3 text-xs text-gray-400">{addedNote}</p>}
+        <div className="no-print mt-4 flex flex-wrap items-center gap-1.5 border-t border-ash-100 pt-3" role="group" aria-label="Download this plan">
+          <span className="mr-1 text-sm font-medium text-ash-800" aria-hidden="true">Download</span>
+          {EXPORTS.map(([k, title]) => (
+            <Button key={k} size="sm" title={title} disabled={exporting !== null} onClick={() => runExport(k)}>
+              {k.toUpperCase()}
+            </Button>
+          ))}
+        </div>
+        {addedNote && <p className="mt-3 text-sm text-ash-600">{addedNote}</p>}
+        {hasSpareLand(candidate) && (
+          <p className="mt-3 text-sm text-ash-600">
+            {area(m.open_land_area_sqm)} of the land you can build on stays open as garden, because every room has its full size.
+            To build on more of it, add a room such as a study, a verandah or another bedroom.
+          </p>
+        )}
         {unfurnished.map((w, i) => (
-          <p key={i} className="mt-1 text-xs text-amber-300">⚠ {withRoomNames(w.message, labels)}</p>
+          <p key={i} className="mt-1 text-sm text-sand-700">⚠ {withRoomNames(w.message, labels)}</p>
         ))}
       </Card>
 
@@ -175,14 +185,14 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
 
         <Card title="What could be better">
           {scoreEntries.length === 0 ? (
-            <p className="text-sm text-gray-400">No score details.</p>
+            <p className="text-sm text-ash-600">No score details.</p>
           ) : (
             <ul className="space-y-1.5">
               {scoreEntries.map(([k, v]) => (
-                <li key={k} className="grid grid-cols-[8.5rem_1fr_2.5rem] items-center gap-2 text-xs text-gray-300">
+                <li key={k} className="grid grid-cols-[9rem_1fr_3rem] items-center gap-2 text-sm text-ash-800">
                   <span>{SCORE_LABELS[k]}</span>
-                  <span className="h-1.5 overflow-hidden rounded-full bg-white/10" role="img" aria-label={`${SCORE_LABELS[k]} ${fmtPercent(v)}`}>
-                    <span className={`block h-full ${v >= 0.85 ? 'bg-emerald-400' : v >= 0.6 ? 'bg-amber-400' : 'bg-red-400'}`} style={{ width: `${Math.max(2, v * 100)}%` }} />
+                  <span className="h-1.5 overflow-hidden rounded-full bg-ash-100" role="img" aria-label={`${SCORE_LABELS[k]} ${fmtPercent(v)}`}>
+                    <span className={`block h-full ${v >= 0.85 ? 'bg-ash-500' : v >= 0.6 ? 'bg-sand-500' : 'bg-red-600'}`} style={{ width: `${Math.max(2, v * 100)}%` }} />
                   </span>
                   <span className="text-right tabular-nums">{fmtPercent(v)}</span>
                 </li>
@@ -194,18 +204,18 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
 
       {adjacency.length > 0 && (
         <Card title="Room adjacency" className="no-print">
-          <ul className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+          <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
             {adjacency.map((c) => (
-              <li key={c.key} className="flex items-start gap-2 text-gray-300">
+              <li key={c.key} className="flex items-start gap-2 text-ash-800">
                 <span
                   aria-label={c.ok ? 'met' : c.partial ? 'partly met' : 'not met'}
-                  className={c.ok ? 'text-emerald-400' : c.partial ? 'text-amber-400' : 'text-red-400'}
+                  className={c.ok ? 'text-ash-600' : c.partial ? 'text-sand-700' : 'text-red-700'}
                 >
                   {c.ok ? '✓' : c.partial ? '◐' : '✗'}
                 </span>
                 <span>
                   {c.text}
-                  {c.kind === 'required' && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-gray-500">essential</span>}
+                  {c.kind === 'required' && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-ash-600">essential</span>}
                 </span>
               </li>
             ))}
@@ -217,8 +227,8 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
 
       <Card title="Room schedule" className="no-print">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-gray-300">
-            <thead className="text-gray-500">
+          <table className="w-full text-left text-sm text-ash-700">
+            <thead className="text-xs text-ash-600">
               <tr>
                 <th className="py-1 pr-3 font-medium">Room</th>
                 <th className="pr-3 font-medium">Zone</th>
@@ -229,9 +239,9 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
             </thead>
             <tbody>
               {candidate.rooms.map((r) => (
-                <tr key={r.id} className="border-t border-white/5">
-                  <td className="py-1 pr-3 text-gray-100">{labels[r.id]}</td>
-                  <td className="pr-3">{zoneOf(r)}</td>
+                <tr key={r.id} className="border-t border-ash-100">
+                  <td className="py-1.5 pr-3 text-ash-900">{labels[r.id]}</td>
+                  <td className="pr-3 capitalize">{zoneOf(r)}</td>
                   <td className="pr-3 text-right tabular-nums">{area(r.area_sqm)}</td>
                   <td className="pr-3 text-right tabular-nums">
                     {fmtNumber(r.min_length_m ?? 0, 1)} × {fmtNumber(r.min_width_m ?? 0, 1)}

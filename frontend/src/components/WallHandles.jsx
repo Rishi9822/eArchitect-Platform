@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { midpoint } from '../lib/geometry.js'
+import { DRAWING } from '../lib/theme.js'
 
 const STEP_M = 0.05
 const BIG_STEP_M = 0.25
@@ -87,12 +88,12 @@ export default function WallHandles({ walls, labels, disabled, toWorld, px, onMo
             <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke="transparent" strokeWidth={px * 14} />
             <line
               x1={a.x} y1={-a.y} x2={b.x} y2={-b.y}
-              stroke={active ? '#f472b6' : '#a78bfa'} strokeWidth={px * (active ? 4 : 2)} strokeDasharray={active ? undefined : `${px * 6} ${px * 4}`}
-              className="group-focus-visible:stroke-pink-400"
+              stroke={active ? DRAWING.accentStrong : DRAWING.accent} strokeWidth={px * (active ? 4 : 2)} strokeDasharray={active ? undefined : `${px * 6} ${px * 4}`}
+              className="group-focus-visible:stroke-clay-800"
             />
-            <circle cx={m.x} cy={-m.y} r={px * 6} fill={active ? '#f472b6' : '#a78bfa'} stroke="#0e121b" strokeWidth={px * 1.5} className="group-focus-visible:fill-pink-400" />
+            <circle cx={m.x} cy={-m.y} r={px * 6} fill={active ? DRAWING.accentStrong : DRAWING.accent} stroke={DRAWING.paper} strokeWidth={px * 1.5} className="group-focus-visible:fill-clay-800" />
             {active && (
-              <text x={m.x} y={-m.y - px * 12} fontSize={px * 14} fontWeight="700" textAnchor="middle" fill="#fbcfe8" stroke="#0e121b" strokeWidth={px * 4} paintOrder="stroke">
+              <text x={m.x} y={-m.y - px * 12} fontSize={px * 14} fontWeight="700" textAnchor="middle" fill={DRAWING.accentStrong} stroke={DRAWING.paper} strokeWidth={px * 4} paintOrder="stroke">
                 {label(toStep(d))}
               </text>
             )}

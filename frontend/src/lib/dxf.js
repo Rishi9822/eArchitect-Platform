@@ -6,6 +6,7 @@
 import { bounds, distance, midpoint, signedArea } from './geometry.js'
 import { roomLabels } from './layoutDisplay.js'
 import { doorShapes, furnitureShapes, windowShapes } from './planGeometry.js'
+import { siteShapes } from './site.js'
 
 const MM = 1000
 const TEXT_MM = 180
@@ -24,6 +25,7 @@ const LAYERS = [
   ['A-ANNO-TEXT', 7, 'CONTINUOUS'],
   ['C-PROP', 5, 'CONTINUOUS'],
   ['C-PROP-STBK', 30, 'DASHED'],
+  ['L-SITE', 94, 'CONTINUOUS'], // driveway, path to the entrance, garden
 ]
 
 /**
@@ -114,6 +116,9 @@ function drawPlan(w, result, candidate, name) {
   w.ring('C-PROP', plot)
   plot.forEach((_, i) => edgeLength(w, 'A-ANNO-DIMS', plot, i, 0.45))
   if (result.buildable_area?.boundary?.length >= 3) w.ring('C-PROP-STBK', result.buildable_area.boundary)
+  const site = siteShapes(plot, candidate)
+  for (const way of [...site.driveways, ...site.paths]) w.ring('L-SITE', way)
+  for (const g of site.gardens) w.text('L-SITE', g, 'GARDEN')
 
   const labels = roomLabels(candidate.rooms)
   const rooms = Object.fromEntries(candidate.rooms.map((r) => [r.id, r]))

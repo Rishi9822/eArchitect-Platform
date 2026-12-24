@@ -86,6 +86,15 @@ describe('ResultsPanel', () => {
     expect(screen.getByRole('button', { name: /Estimate cost/ })).toBeInTheDocument()
   })
 
+  it('shows a picture of every option and marks the best one', () => {
+    const r = result()
+    r.best_candidate_id = r.candidates[1].id
+    render(<ResultsPanel result={r} selectedId={r.candidates[0].id} onSelect={() => {}} projectName="T" />)
+    const options = screen.getAllByRole('button', { name: /^Option \d/ })
+    options.forEach((o, i) => expect(o.querySelectorAll('svg polygon')).toHaveLength(r.candidates[i].rooms.length + 1))
+    expect(options.map((o) => /Best match/.test(o.textContent))).toEqual([false, true, false])
+  })
+
   it('toggles units', async () => {
     const r = result()
     render(<ResultsPanel result={r} selectedId={r.candidates[0].id} onSelect={() => {}} projectName="T" />)
@@ -116,6 +125,13 @@ describe('ResultsPanel', () => {
     expect(screen.queryByRole('button', { name: 'Edit plan' })).not.toBeInTheDocument()
   })
 
+  it('says so when an option does without the car parking', () => {
+    const r = result()
+    r.candidates[0].validation.warnings = [{ code: 'OPTIONAL_ROOM_OMITTED', details: { room_id: 'parking_0' } }]
+    render(<ResultsPanel result={r} selectedId={r.candidates[0].id} onSelect={() => {}} projectName="T" />)
+    expect(screen.getByText('Parking was left out')).toBeInTheDocument()
+  })
+
   it('lists validation problems of an invalid option', () => {
     const r = result()
     r.candidates[0].validation = { valid: false, errors: [{ code: 'X', message: 'Toilet has no door' }], warnings: [] }
@@ -125,6 +141,13 @@ describe('ResultsPanel', () => {
 })
 
 describe('WarningsList / ErrorPanel', () => {
+  it('names every room that was left out', () => {
+    const left = (room_type) => ({ code: 'OPTIONAL_ROOM_OMITTED', details: { room_id: `${room_type}_0`, room_type } })
+    render(<WarningsList warnings={[left('study'), left('store'), left('study')]} />)
+    expect(screen.getAllByText('Study was left out')).toHaveLength(1)
+    expect(screen.getByText('Store was left out')).toBeInTheDocument()
+  })
+
   it('translates warning codes and de-duplicates them', () => {
     render(<WarningsList warnings={[{ code: 'OPTIONAL_ROOM_OMITTED' }, { code: 'OPTIONAL_ROOM_OMITTED' }, { code: 'PROGRAM_DEGRADED' }]} />)
     expect(screen.getAllByText('Parking was left out')).toHaveLength(1)
@@ -163,6 +186,39 @@ describe('ProgrammePanel', () => {
     expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'rooms/preset', id: '3bhk' })
   })
 
+  it('lets living and dining be one room, automatic unless chosen', async () => {
+    render(<Harness project={defaultProject()} />)
+    const choice = screen.getByLabelText('Living and dining')
+    expect(choice).toHaveValue('auto')
+    await userEvent.selectOptions(choice, 'combined')
+    expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'preferences/set', patch: { living_dining: 'combined' } })
+  })
+
+  it('marks the chosen house size', () => {
+    render(<Harness project={defaultProject()} />)
+    expect(screen.getByRole('button', { name: '2 BHK' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '3 BHK' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('adds an extra room, or one more of a room that is already there', async () => {
+    const project = defaultProject()
+    const { rerender } = render(<Harness project={project} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add study' }))
+    expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'rooms/add', roomType: 'study' })
+    const study = { ...project.rooms[0], key: 'k', type: 'study', count: 1 }
+    rerender(<Harness project={{ ...project, rooms: [study] }} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add study' }))
+    expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'rooms/update', key: 'k', patch: { count: 2 } })
+  })
+
+  it('changes the number of rooms with the plus and minus buttons', async () => {
+    const project = defaultProject()
+    render(<Harness project={project} />)
+    expect(screen.getByRole('button', { name: 'Row 1 one fewer' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Row 1 one more' }))
+    expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'rooms/update', key: project.rooms[0].key, patch: { count: 2 } })
+  })
+
   it('switches the staircase and Vastu', async () => {
     render(<Harness project={defaultProject()} />)
     const stairs = screen.getByLabelText('Staircase to the roof')
@@ -196,6 +252,15 @@ describe('PlotPanel', () => {
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'plot/movePoint', index: 1 }))
     await userEvent.click(screen.getByLabelText('East →'))
     expect(dispatch).toHaveBeenCalledWith({ type: 'plot/set', patch: { roadSide: 'east' } })
+  })
+
+  it('offers the plot shapes as pictures and marks the current one', async () => {
+    const project = defaultProject()
+    const dispatch = vi.fn()
+    render(<PlotPanel plot={project.plot} dispatch={dispatch} validation={validateProject(project).plot} />)
+    expect(screen.getByRole('button', { name: 'L-shape' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'Hexagon' }))
+    expect(dispatch).toHaveBeenCalledWith({ type: 'plot/preset', id: 'hexagon' })
   })
 
   it('disables removing corners of a triangle', () => {

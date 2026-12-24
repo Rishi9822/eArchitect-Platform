@@ -6,11 +6,11 @@ export default function WarningsList({ warnings = [] }) {
   const seen = new Set()
   const items = warnings
     .map(describeWarning)
-    .filter((w) => (seen.has(w.code) ? false : seen.add(w.code)))
+    .filter((w) => (seen.has(w.title) ? false : seen.add(w.title)))
   return (
     <div className="space-y-2">
       {items.map((w) => (
-        <Alert key={w.code} tone="warn" title={w.title}>
+        <Alert key={w.title} tone="warn" title={w.title}>
           {w.body}
         </Alert>
       ))}

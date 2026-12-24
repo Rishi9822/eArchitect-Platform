@@ -1,5 +1,62 @@
 @import "tailwindcss";
 
+/* Four families: ash (surfaces, text), clay (actions), sand (highlights, warnings), plum (information). */
+@theme {
+  --color-ash-50: #f1f3f2;
+  --color-ash-100: #e4e7e5;
+  --color-ash-200: #c8d0ca;
+  --color-ash-300: #adb8b0;
+  --color-ash-400: #92a095;
+  --color-ash-500: #77887b;
+  --color-ash-600: #5f6d62;
+  --color-ash-700: #47524a;
+  --color-ash-800: #2f3731;
+  --color-ash-900: #181b19;
+  --color-ash-950: #111311;
+
+  --color-plum-50: #f4f0f1;
+  --color-plum-100: #e9e2e3;
+  --color-plum-200: #d3c5c7;
+  --color-plum-300: #bda8aa;
+  --color-plum-400: #a78b8e;
+  --color-plum-500: #916e72;
+  --color-plum-600: #74585b;
+  --color-plum-700: #574244;
+  --color-plum-800: #3a2c2e;
+  --color-plum-900: #1d1617;
+  --color-plum-950: #140f10;
+
+  --color-clay-50: #f7efee;
+  --color-clay-100: #eedfdd;
+  --color-clay-200: #ddbfbb;
+  --color-clay-300: #cd9f98;
+  --color-clay-400: #bc8076;
+  --color-clay-500: #ab6054;
+  --color-clay-600: #894d43;
+  --color-clay-700: #673932;
+  --color-clay-800: #442622;
+  --color-clay-900: #221311;
+  --color-clay-950: #180d0c;
+
+  --color-sand-50: #f8f7ec;
+  --color-sand-100: #f2eed9;
+  --color-sand-200: #e4ddb4;
+  --color-sand-300: #d7cc8e;
+  --color-sand-400: #cabb68;
+  --color-sand-500: #bdaa42;
+  --color-sand-600: #978835;
+  --color-sand-700: #716628;
+  --color-sand-800: #4b441b;
+  --color-sand-900: #26220d;
+  --color-sand-950: #1a1809;
+}
+
+:root {
+  color-scheme: light;
+  /* Keeps a focused element clear of the bar at the bottom of the editor. */
+  scroll-padding-bottom: 6rem;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -12,8 +69,21 @@ body,
 
 body {
   margin: 0;
+  background: var(--color-ash-50);
+  color: var(--color-ash-900);
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 @media print {
   body {
     background: #fff;

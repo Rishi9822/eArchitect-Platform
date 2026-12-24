@@ -15,9 +15,9 @@ export default defineConfig(({ mode }) => {
       target: engineTarget,
       changeOrigin: true,
       rewrite: (path) => path.replace(/^\/engine/, ''),
-      // Layout generation can legitimately take ~60 s (engine REQUEST_TIMEOUT_S).
-      timeout: 75_000,
-      proxyTimeout: 75_000,
+      // Layout generation can take up to 90 s on a slow computer (engine REQUEST_TIMEOUT_S).
+      timeout: 105_000,
+      proxyTimeout: 105_000,
     },
     '/estimator': {
       target: estimatorTarget,

@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { engineHealth } from '../api/engine.js'
 
+const STATUS = {
+  checking: ['bg-ash-400', 'Connecting…'],
+  online: ['bg-ash-600', 'Ready to plan'],
+  offline: ['bg-red-600', 'Planner is offline'],
+}
+
 function EngineStatus() {
   const [status, setStatus] = useState('checking')
   useEffect(() => {
@@ -11,25 +17,30 @@ function EngineStatus() {
       .catch((e) => e?.code !== 'ABORTED' && setStatus('offline'))
     return () => controller.abort()
   }, [])
-  const tone = { checking: 'bg-gray-500', online: 'bg-emerald-400', offline: 'bg-red-400' }[status]
+  const [tone, text] = STATUS[status]
   return (
-    <span className="flex items-center gap-1.5 text-xs text-gray-400" title="Layout engine status">
+    <span className="flex items-center gap-1.5 text-xs text-ash-600" title="Layout engine status" role="status">
       <span className={`h-2 w-2 rounded-full ${tone}`} aria-hidden="true" />
-      Engine {status}
+      <span className="max-sm:sr-only">{text}</span>
     </span>
   )
 }
 
 const link = ({ isActive }) =>
-  `rounded-md px-2.5 py-1 text-sm ${isActive ? 'bg-white/10 text-white' : 'text-gray-400 hover:text-white'}`
+  `rounded-lg px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clay-500 ${isActive ? 'bg-clay-50 text-clay-700' : 'text-ash-700 hover:bg-ash-100'}`
 
 export default function Shell() {
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-gray-100">
-      <header className="no-print border-b border-white/10">
-        <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3">
-          <Link to="/" className="text-sm font-semibold tracking-tight">
-            <span className="text-indigo-400">e</span>Architect
+    <div className="min-h-screen">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:shadow">Skip to content</a>
+      <header className="no-print border-b border-ash-200 bg-white">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:gap-6">
+          <Link to="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight text-plum-800">
+            <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden="true">
+              <path d="M3 9 12 3l9 5-3 13H6z" fill="#eedfdd" stroke="#894d43" strokeWidth="1.8" strokeLinejoin="round" />
+              <path d="M12 3v9M4.500 13.500 19.700 12" stroke="#894d43" strokeWidth="1.5" />
+            </svg>
+            <span><span className="text-clay-600">e</span>Architect</span>
           </Link>
           <nav className="flex gap-1" aria-label="Main">
             <NavLink to="/" end className={link}>Projects</NavLink>
@@ -38,7 +49,7 @@ export default function Shell() {
           <div className="ml-auto"><EngineStatus /></div>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main id="main" className="mx-auto max-w-7xl px-4 py-6">
         <Outlet />
       </main>
     </div>

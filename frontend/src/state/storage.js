@@ -18,6 +18,9 @@ const ROOM_ID = /^[A-Za-z][A-Za-z0-9_ -]{0,79}$/
 const PLAN_ROOM_TYPES = new Set([...ROOM_TYPES.map((t) => t.value), ...Object.keys(ENGINE_ROOM_LABELS)])
 const inRange = (v) => Number.isFinite(v) && Math.abs(v) <= LIMITS.MAX_COORDINATE_M
 
+// The engine's variants of a room type: a space for motorcycles, living and dining as one.
+const PLAN_VARIANTS = { two_wheeler: 'parking', living_dining: 'living' }
+
 /** The plan last worked on and the inputs it was made from; null unless all of it is sound. */
 function sanitizePlan(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rooms)) return null
@@ -30,7 +33,9 @@ function sanitizePlan(raw) {
     if (!Array.isArray(ring) || ring.length < 3 || ring.length > LIMITS.MAX_PLAN_ROOM_VERTICES) return null
     if (!ring.every((p) => p && inRange(p.x) && inRange(p.y))) return null
     ids.add(r.id)
-    rooms.push({ id: r.id, type: r.type, polygon: ring.map(({ x, y }) => ({ x, y })) })
+    const room = { id: r.id, type: r.type, polygon: ring.map(({ x, y }) => ({ x, y })) }
+    if (PLAN_VARIANTS[r.variant] === r.type) room.variant = r.variant
+    rooms.push(room)
   }
   const inputs = sanitizeInputs(raw.inputs)
   if (!inputs || !inputs.rooms.length) return null
@@ -107,6 +112,9 @@ function sanitizeInputs(raw) {
       vastu: raw.preferences?.vastu === true,
       ...(['auto', 'standard', 'generous'].includes(raw.preferences?.spaciousness)
         ? { spaciousness: raw.preferences.spaciousness }
+        : {}),
+      ...(['auto', 'combined', 'separate'].includes(raw.preferences?.living_dining)
+        ? { living_dining: raw.preferences.living_dining }
         : {}),
     },
     candidateCount: Math.round(num(raw.candidateCount, LIMITS.MAX_CANDIDATES, 1, LIMITS.MAX_CANDIDATES)),

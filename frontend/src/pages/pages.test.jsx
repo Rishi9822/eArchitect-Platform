@@ -137,6 +137,39 @@ describe('EditorPage', () => {
     expect(await screen.findByText('Inputs changed since this layout was generated')).toBeInTheDocument()
   })
 
+  it('leads through the steps and says what is ready', async () => {
+    const p = seed()
+    mockFetch({ [GENERATE]: jsonResponse(200, layoutResponse()) })
+    renderApp(`/project/${p.id}`)
+    expect(screen.getByRole('heading', { name: 'Draw your plot' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Next: rooms/ }))
+    expect(screen.getByRole('heading', { name: 'Choose your rooms' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: '3 · Layouts' })).toHaveAccessibleDescription('Not planned yet')
+    await userEvent.click(screen.getByRole('button', { name: 'Generate layouts' }))
+    await screen.findByText('Room schedule')
+    expect(screen.getByRole('button', { name: '3 · Layouts' })).toHaveAccessibleDescription('3 options')
+    await userEvent.click(screen.getByRole('button', { name: /^Next: cost/ }))
+    expect(screen.getByRole('button', { name: 'Calculate cost' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Back to Layouts/ }))
+    expect(screen.getByText('Room schedule')).toBeInTheDocument()
+  })
+
+  it('points to the step that needs attention', () => {
+    const p = seed((x) => { x.rooms = [] })
+    renderApp(`/project/${p.id}`)
+    expect(screen.getByRole('button', { name: '2 · Rooms' })).toHaveAccessibleDescription('1 thing to fix')
+    expect(screen.getByText('1 thing to fix on the Rooms step')).toBeInTheDocument()
+  })
+
+  it('leads from "does not fit" back to the rooms', async () => {
+    const p = seed()
+    mockFetch({ [GENERATE]: jsonResponse(422, { error_code: 'LAYOUT_INFEASIBLE', message: 'x', details: {} }) })
+    renderApp(`/project/${p.id}`)
+    await userEvent.click(screen.getByRole('button', { name: 'Generate layouts' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Change the rooms' }))
+    expect(screen.getByRole('heading', { name: 'Choose your rooms' })).toBeInTheDocument()
+  })
+
   it('autosaves edits to storage', async () => {
     const p = seed()
     renderApp(`/project/${p.id}`)

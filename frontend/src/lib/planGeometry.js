@@ -58,7 +58,7 @@ const FURNITURE_NAMES = {
   bed: 'Bed', wardrobe: 'Wardrobe', desk: 'Desk', sofa: 'Sofa', tv_unit: 'TV unit', bookshelf: 'Bookshelf',
   kitchen_counter: 'Kitchen counter', fridge: 'Fridge', wc: 'WC', basin: 'Wash basin', shower: 'Shower',
   washing_machine: 'Washing machine', storage_rack: 'Storage rack', altar: 'Altar', dining_table: 'Dining table',
-  car: 'Car', stairs: 'Stairs',
+  car: 'Car', bike: 'Motorcycle', stairs: 'Stairs',
 }
 
 export const furnitureName = (type) => FURNITURE_NAMES[type] ?? String(type).replace(/_/g, ' ')
@@ -140,6 +140,13 @@ export function furnitureShapes(item) {
         rect(W * 0.12, D * 0.3, W * 0.88, D * 0.72),
         line(W * 0.12, D * 0.3, W * 0.05, D * 0.22), line(W * 0.88, D * 0.3, W * 0.95, D * 0.22),
         line(W * 0.12, D * 0.72, W * 0.05, D * 0.8), line(W * 0.88, D * 0.72, W * 0.95, D * 0.8),
+      ]
+    case 'bike':
+      return [
+        rect(W * 0.4, D * 0.03, W * 0.6, D * 0.28),        // front and rear wheel
+        rect(W * 0.4, D * 0.72, W * 0.6, D * 0.97),
+        rect(W * 0.28, D * 0.28, W * 0.72, D * 0.72),      // body
+        line(W * 0.08, D * 0.3, W * 0.92, D * 0.3),        // handlebar
       ]
     case 'stairs':
       return stairFlights(item, { line, at, W, D })

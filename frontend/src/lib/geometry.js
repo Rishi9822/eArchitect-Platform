@@ -181,3 +181,25 @@ export const roundPoint = (p, digits = 3) => {
 export function translate(points, dx, dy) {
   return points.map((p) => ({ x: p.x + dx, y: p.y + dy }))
 }
+
+/**
+ * Widest stretch that stays inside the polygon at all the given heights, as { min, max }.
+ * It tells where a label fits in a room that is not a rectangle; null if there is none.
+ */
+export function clearSpan(polygon, heights) {
+  let spans = null
+  for (const y of heights) {
+    const xs = []
+    polygon.forEach((a, i) => {
+      const b = polygon[(i + 1) % polygon.length]
+      if ((a.y > y) !== (b.y > y)) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x))
+    })
+    xs.sort((m, n) => m - n)
+    const here = []
+    for (let i = 0; i + 1 < xs.length; i += 2) here.push({ min: xs[i], max: xs[i + 1] })
+    spans = spans === null ? here : spans.flatMap((s) => here
+      .map((h) => ({ min: Math.max(s.min, h.min), max: Math.min(s.max, h.max) }))
+      .filter((c) => c.max > c.min))
+  }
+  return (spans ?? []).reduce((best, s) => (!best || s.max - s.min > best.max - best.min ? s : best), null)
+}

@@ -12,7 +12,7 @@ export function AppRoutes() {
         <Route index element={<ProjectsPage />} />
         <Route path="project/:id" element={<EditorPage />} />
         <Route path="estimate" element={<QuickEstimatePage />} />
-        <Route path="*" element={<p className="text-sm text-gray-400">Page not found.</p>} />
+        <Route path="*" element={<p className="text-sm text-ash-600">Page not found.</p>} />
       </Route>
     </Routes>
   )

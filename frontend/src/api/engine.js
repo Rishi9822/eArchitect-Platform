@@ -2,8 +2,8 @@ import { ApiError, request } from './client.js'
 
 export const ENGINE_URL = import.meta.env.VITE_ENGINE_URL ?? '/engine'
 // The engine stops after 60 s; leave headroom so its own 504 is what we see.
-export const GENERATE_TIMEOUT_MS = 75_000
-export const EDIT_TIMEOUT_MS = 75_000
+export const GENERATE_TIMEOUT_MS = 105_000
+export const EDIT_TIMEOUT_MS = 105_000
 
 const isPoint = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)
 const isRing = (r) => Array.isArray(r) && r.length >= 3 && r.every(isPoint)
@@ -52,7 +52,9 @@ export async function generateLayout(body, { signal } = {}) {
 
 /** The rooms of a plan, all the engine needs to change or reopen it. */
 export const compactPlan = (candidate) => ({
-  rooms: candidate.rooms.map((r) => ({ id: r.id, type: r.type, polygon: r.polygon.map(({ x, y }) => ({ x, y })) })),
+  rooms: candidate.rooms.map((r) => ({
+    id: r.id, type: r.type, polygon: r.polygon.map(({ x, y }) => ({ x, y })), ...(r.variant ? { variant: r.variant } : {}),
+  })),
   spaciousness: candidate.spaciousness ?? 'standard',
   added_rooms: candidate.added_rooms ?? [],
 })

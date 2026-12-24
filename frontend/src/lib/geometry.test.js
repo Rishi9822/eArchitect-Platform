@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  bounds, centroid, closestOnSegment, pointInPolygon, polygonArea, roadEdgeIndices,
-  segmentsIntersect, selfIntersections, signedArea, snap,
-} from './geometry.js'
+import { bounds, centroid, clearSpan, closestOnSegment, pointInPolygon, polygonArea, roadEdgeIndices, segmentsIntersect, selfIntersections, signedArea, snap } from './geometry.js'
 
 const square = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]
 const L = [{ x: 0, y: 0 }, { x: 22, y: 0 }, { x: 22, y: 10 }, { x: 12, y: 10 }, { x: 12, y: 18 }, { x: 0, y: 18 }]
@@ -61,5 +58,24 @@ describe('geometry', () => {
     expect(roadEdgeIndices(L, 'west')).toEqual([5])
     // works for clockwise input too
     expect(roadEdgeIndices([...L].reverse(), 'south').length).toBe(1)
+  })
+})
+
+describe('clearSpan', () => {
+  const l = [[0, 0], [8, 0], [8, 2], [3, 2], [3, 6], [0, 6]].map(([x, y]) => ({ x, y }))
+
+  it('is the full width of a rectangle', () => {
+    const r = [[1, 0], [5, 0], [5, 3], [1, 3]].map(([x, y]) => ({ x, y }))
+    expect(clearSpan(r, [1, 2])).toEqual({ min: 1, max: 5 })
+  })
+
+  it('stays clear of the corner that sticks into an L-shaped room', () => {
+    expect(clearSpan(l, [1])).toEqual({ min: 0, max: 8 })
+    expect(clearSpan(l, [1, 3])).toEqual({ min: 0, max: 3 })
+  })
+
+  it('has no answer outside the polygon', () => {
+    expect(clearSpan(l, [9])).toBeNull()
+    expect(clearSpan(l, [])).toBeNull()
   })
 })
