@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { parseLayoutResponse } from '../api/engine.js'
+import { serializeSvg } from '../lib/export.js'
 import { defaultProject } from '../lib/presets.js'
 import { buildGenerateRequest, validateProject } from '../lib/validation.js'
 import { layoutResponse } from '../test/helpers.jsx'
@@ -24,7 +25,7 @@ describe('LayoutViewer', () => {
     expect(screen.getAllByText(/Bedroom/).length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('Living room')).toBeInTheDocument()
     expect(container.querySelectorAll('svg > g polygon[fill-opacity]').length).toBe(c.rooms.length)
-    expect(container.querySelectorAll('svg line').length).toBeGreaterThanOrEqual(c.walls.length)
+    expect(container.querySelectorAll('[data-wall]').length).toBeGreaterThan(0)
   })
 
   it('can hide the rooms layer', async () => {
@@ -40,6 +41,27 @@ describe('LayoutViewer', () => {
     expect(screen.getAllByText(/sq ft/).length).toBeGreaterThan(0)
     rerender(<LayoutViewer result={r} candidate={r.candidates[0]} units="sqm" />)
     expect(screen.getAllByText(/m²/).length).toBeGreaterThan(0)
+  })
+
+  it('draws the walls to scale and the furniture, which can be hidden', async () => {
+    const r = result()
+    const c = r.candidates[0]
+    const { container } = render(<LayoutViewer result={r} candidate={c} />)
+    expect(container.querySelectorAll('[data-wall]')).toHaveLength(c.wall_outlines.length)
+    expect(container.querySelectorAll('[data-furniture]')).toHaveLength(c.furniture.length)
+    expect(container.querySelector('[data-furniture="stairs"] title')).toHaveTextContent(/Stairs to the roof/)
+    await userEvent.click(screen.getByLabelText('Furniture'))
+    expect(container.querySelectorAll('[data-furniture]')).toHaveLength(0)
+  })
+
+  it('leaves the edit handles out of an exported drawing', () => {
+    const r = result()
+    const edit = { selected: ['living_0'], locked: ['living_0'], busy: null, onSelect() {}, onMoveWall() {} }
+    const { container } = render(<LayoutViewer result={r} candidate={r.candidates[0]} edit={edit} />)
+    expect(screen.getAllByRole('slider').length).toBe(r.candidates[0].movable_walls.length)
+    const text = serializeSvg(container.querySelector('svg'))
+    expect(text).not.toMatch(/slider|🔒/)
+    expect(text).toMatch(/Living room/)
   })
 
   it('does not crash when a door references an unknown wall', () => {
@@ -80,6 +102,18 @@ describe('ResultsPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'JSON' }))
     expect(create).toHaveBeenCalledTimes(1)
     expect(create.mock.calls[0][0]).toBeInstanceOf(Blob)
+  })
+
+  it('exports DXF and shows the Vastu report', async () => {
+    const r = result()
+    const create = vi.fn(() => 'blob:x')
+    globalThis.URL.createObjectURL = create
+    globalThis.URL.revokeObjectURL = vi.fn()
+    render(<ResultsPanel result={r} selectedId={r.candidates[0].id} onSelect={() => {}} projectName="My plan" />)
+    await userEvent.click(screen.getByRole('button', { name: 'DXF' }))
+    expect(create.mock.calls[0][0].type).toBe('image/vnd.dxf')
+    expect(screen.getByText(/^Vastu · \d+ \/ 100$/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit plan' })).not.toBeInTheDocument()
   })
 
   it('lists validation problems of an invalid option', () => {
@@ -127,6 +161,16 @@ describe('ProgrammePanel', () => {
     expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'rooms/remove', key: project.rooms[0].key })
     await userEvent.click(screen.getByRole('button', { name: '3 BHK' }))
     expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'rooms/preset', id: '3bhk' })
+  })
+
+  it('switches the staircase and Vastu', async () => {
+    render(<Harness project={defaultProject()} />)
+    const stairs = screen.getByLabelText('Staircase to the roof')
+    expect(stairs).toBeChecked()
+    await userEvent.click(stairs)
+    expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'preferences/set', patch: { staircase: false } })
+    await userEvent.click(screen.getByLabelText('Prefer Vastu directions'))
+    expect(Harness.dispatch).toHaveBeenCalledWith({ type: 'preferences/set', patch: { vastu: true } })
   })
 
   it('shows programme errors', () => {

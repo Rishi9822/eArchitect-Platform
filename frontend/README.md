@@ -8,7 +8,7 @@ architect-style floor plans from the layout engine, then estimate the cost.
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # vitest (76 tests)
+npm test           # vitest
 npm run lint
 npm run build
 ```
@@ -37,10 +37,23 @@ prefixes behind your reverse proxy, or set `VITE_ENGINE_URL` / `VITE_ESTIMATOR_U
 | `src/components/` | plot editor, programme form, layout viewer (SVG), results, estimate panel |
 | `src/pages/` | projects list, project editor (Plot → Rooms → Layouts → Cost), quick estimate |
 
+## Changing a plan
+
+"Edit plan" on the Layouts step: drag a wall by its handle (or focus it, use the arrow keys and Enter),
+choose rooms to lock or swap, and let the engine rearrange the unlocked ones. Undo/redo with Ctrl+Z / Ctrl+Y.
+The engine checks every change; a plan that breaks a rule is shown with its problems.
+The plan on the screen is saved with the project and opens again without a new generation.
+
+## Exports
+
+PNG, SVG, PDF (print), JSON and DXF. The DXF is R12 ASCII, one unit = 1 mm, with AIA layer names
+(`A-WALL-EXTR`, `A-DOOR`, `A-GLAZ`, `A-FURN`, `A-FLOR-STRS`, `C-PROP` ...). `A-AREA` (room outlines on the
+wall axes) is switched off when the file opens.
+
 ## Notes
 
 - Projects are saved in the browser (localStorage), with JSON import/export. There is **no login**:
   accounts need a backend, and a client-only login would give no real protection.
 - Coordinates are metres with north up; room areas are entered in sq ft (the engine's contract).
 - The estimator currently has rates for **Nagpur** only.
-- Layout generation can take up to ~15 s (a few seconds more when the programme has to be reduced).
+- Layout generation takes 5-25 s depending on the plot and the computer; a change to a plan takes 1-4 s.

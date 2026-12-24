@@ -1,3 +1,5 @@
+import { planToDxf } from './dxf.js'
+
 const XMLNS = 'http://www.w3.org/2000/svg'
 
 export function download(filename, blob) {
@@ -61,6 +63,10 @@ export async function exportPng(svg, name) {
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+export function exportDxf(result, candidate, name) {
+  download(safeFilename(name, 'dxf'), new Blob([planToDxf(result, candidate, name)], { type: 'image/vnd.dxf' }))
 }
 
 export function exportJson(data, name) {

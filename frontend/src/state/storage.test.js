@@ -11,6 +11,15 @@ describe('sanitizeProject', () => {
     expect(clean.plot.points).toEqual(p.plot.points)
     expect(clean.rooms).toHaveLength(p.rooms.length)
   })
+  it('keeps known room-size choices and drops others', () => {
+    const p = defaultProject()
+    for (const size of ['auto', 'standard', 'generous']) {
+      p.preferences.spaciousness = size
+      expect(sanitizeProject(p).preferences.spaciousness).toBe(size)
+    }
+    p.preferences.spaciousness = 'enormous'
+    expect(sanitizeProject(p).preferences.spaciousness).toBeUndefined()
+  })
   it('rejects garbage and projects with < 3 usable points', () => {
     expect(sanitizeProject(null)).toBeNull()
     expect(sanitizeProject('x')).toBeNull()
@@ -36,6 +45,48 @@ describe('sanitizeProject', () => {
     expect(clean.rooms[0].count).toBe(20)
     expect(clean.rooms[0].min_area).toBe(1)
     expect(clean.candidateCount).toBe(3)
+  })
+})
+
+describe('sanitizeProject: staircase, Vastu and the saved plan', () => {
+  const plan = () => {
+    const { plot, rooms, entrance, preferences, candidateCount } = defaultProject()
+    const ring = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 3 }]
+    return {
+      rooms: [{ id: 'living_0', type: 'living', polygon: ring }, { id: 'staircase_0', type: 'staircase', polygon: ring }],
+      spaciousness: 'fill', added_rooms: ['living_0', 'ghost'], inputs: { plot, rooms, entrance, preferences, candidateCount },
+    }
+  }
+  const saved = (change) => {
+    const savedPlan = plan()
+    change?.(savedPlan)
+    return sanitizeProject({ ...defaultProject(), savedPlan }).savedPlan
+  }
+
+  it('plans a staircase unless switched off, and Vastu only when switched on', () => {
+    const p = defaultProject()
+    expect(sanitizeProject({ ...p, preferences: {} }).preferences).toMatchObject({ staircase: true, vastu: false })
+    expect(sanitizeProject({ ...p, preferences: { staircase: false, vastu: true } }).preferences).toMatchObject({ staircase: false, vastu: true })
+    expect(sanitizeProject({ ...p, preferences: { vastu: 'yes' } }).preferences.vastu).toBe(false)
+  })
+  it('keeps a sound plan and drops what does not belong to it', () => {
+    const out = saved((p) => { p.evil = 1; p.rooms[0].polygon[0].z = 5 })
+    expect(out.rooms).toHaveLength(2)
+    expect(out.added_rooms).toEqual(['living_0'])
+    expect(out).not.toHaveProperty('evil')
+    expect(out.rooms[0].polygon[0]).toEqual({ x: 0, y: 0 })
+    expect(out.inputs.plot.points).toEqual(plan().inputs.plot.points)
+  })
+  it.each([
+    ['markup in an id', (p) => { p.rooms[0].id = '<img onerror=1>' }],
+    ['an id twice', (p) => { p.rooms[1].id = 'living_0' }],
+    ['an unknown type', (p) => { p.rooms[0].type = 'constructor' }],
+    ['a corner that is no number', (p) => { p.rooms[0].polygon[1].x = '4' }],
+    ['a far-away corner', (p) => { p.rooms[0].polygon[1].x = 1e9 }],
+    ['too many rooms', (p) => { p.rooms = Array.from({ length: 61 }, (_, i) => ({ ...p.rooms[0], id: `r${i}` })) }],
+    ['no inputs', (p) => { delete p.inputs }],
+  ])('drops a plan with %s but keeps the project', (_, change) => {
+    expect(saved(change)).toBeNull()
   })
 })
 

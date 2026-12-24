@@ -1,6 +1,6 @@
 // Local project store. Everything read back from localStorage (or an imported
 // file) is untrusted, so it is re-validated and clamped by sanitizeProject().
-import { LIMITS, ROOM_TYPES, SIDES, ENTRANCE_SIDES, ZONES } from '../lib/limits.js'
+import { ENGINE_ROOM_LABELS, LIMITS, ROOM_TYPES, SIDES, ENTRANCE_SIDES, ZONES } from '../lib/limits.js'
 import { defaultProject, newKey } from '../lib/presets.js'
 
 const KEY = 'earchitect.projects.v1'
@@ -14,11 +14,52 @@ const num = (v, fallback, min = -Infinity, max = Infinity) => {
 const str = (v, fallback, max = 80) =>
   typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : fallback
 
+const ROOM_ID = /^[A-Za-z][A-Za-z0-9_ -]{0,79}$/
+const PLAN_ROOM_TYPES = new Set([...ROOM_TYPES.map((t) => t.value), ...Object.keys(ENGINE_ROOM_LABELS)])
+const inRange = (v) => Number.isFinite(v) && Math.abs(v) <= LIMITS.MAX_COORDINATE_M
+
+/** The plan last worked on and the inputs it was made from; null unless all of it is sound. */
+function sanitizePlan(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rooms)) return null
+  if (raw.rooms.length < 2 || raw.rooms.length > LIMITS.MAX_PLAN_ROOMS) return null
+  const rooms = []
+  const ids = new Set()
+  for (const r of raw.rooms) {
+    if (!r || typeof r.id !== 'string' || !ROOM_ID.test(r.id) || ids.has(r.id) || !PLAN_ROOM_TYPES.has(r.type)) return null
+    const ring = r.polygon
+    if (!Array.isArray(ring) || ring.length < 3 || ring.length > LIMITS.MAX_PLAN_ROOM_VERTICES) return null
+    if (!ring.every((p) => p && inRange(p.x) && inRange(p.y))) return null
+    ids.add(r.id)
+    rooms.push({ id: r.id, type: r.type, polygon: ring.map(({ x, y }) => ({ x, y })) })
+  }
+  const inputs = sanitizeInputs(raw.inputs)
+  if (!inputs || !inputs.rooms.length) return null
+  return {
+    rooms,
+    spaciousness: ['standard', 'generous', 'fill'].includes(raw.spaciousness) ? raw.spaciousness : 'standard',
+    added_rooms: Array.isArray(raw.added_rooms) ? raw.added_rooms.filter((id) => ids.has(id)).slice(0, LIMITS.MAX_PLAN_ROOMS) : [],
+    inputs,
+  }
+}
+
 export function sanitizeProject(raw) {
-  if (!raw || typeof raw !== 'object') return null
+  const inputs = sanitizeInputs(raw)
+  if (!inputs) return null
   const base = defaultProject()
   const idOk = typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id)
+  return {
+    id: idOk ? raw.id : base.id,
+    name: str(raw.name, 'Untitled project'),
+    createdAt: str(raw.createdAt, base.createdAt, 40),
+    updatedAt: str(raw.updatedAt, base.updatedAt, 40),
+    ...inputs,
+    savedPlan: sanitizePlan(raw.savedPlan),
+  }
+}
 
+/** Everything a layout is generated from. */
+function sanitizeInputs(raw) {
+  if (!raw || typeof raw !== 'object') return null
   const rawPoints = Array.isArray(raw.plot?.points) ? raw.plot.points.slice(0, LIMITS.MAX_PLOT_VERTICES) : []
   const points = rawPoints
     .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))
@@ -48,10 +89,6 @@ export function sanitizeProject(raw) {
     })
 
   return {
-    id: idOk ? raw.id : base.id,
-    name: str(raw.name, 'Untitled project'),
-    createdAt: str(raw.createdAt, base.createdAt, 40),
-    updatedAt: str(raw.updatedAt, base.updatedAt, 40),
     plot: {
       points,
       roadSide: SIDES.includes(raw.plot?.roadSide) ? raw.plot.roadSide : 'south',
@@ -66,7 +103,9 @@ export function sanitizeProject(raw) {
       parking: raw.preferences?.parking === true,
       ventilation_priority: raw.preferences?.ventilation_priority !== false,
       natural_light_priority: raw.preferences?.natural_light_priority !== false,
-      ...(['standard', 'generous'].includes(raw.preferences?.spaciousness)
+      staircase: raw.preferences?.staircase !== false,
+      vastu: raw.preferences?.vastu === true,
+      ...(['auto', 'standard', 'generous'].includes(raw.preferences?.spaciousness)
         ? { spaciousness: raw.preferences.spaciousness }
         : {}),
     },

@@ -3,9 +3,15 @@ import { ApiError, request } from './client.js'
 export const ENGINE_URL = import.meta.env.VITE_ENGINE_URL ?? '/engine'
 // The engine stops after 60 s; leave headroom so its own 504 is what we see.
 export const GENERATE_TIMEOUT_MS = 75_000
+export const EDIT_TIMEOUT_MS = 75_000
 
 const isPoint = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)
 const isRing = (r) => Array.isArray(r) && r.length >= 3 && r.every(isPoint)
+
+const list = (v, ok) => (Array.isArray(v) ? v.filter(ok) : [])
+const isOutline = (o) => isRing(o?.boundary) && Array.isArray(o.holes) && o.holes.every(isRing)
+const isFurniture = (f) => isRing(f?.polygon) && f.polygon.length === 4 && f.width_m > 0 && f.depth_m > 0 && typeof f.type === 'string'
+const isMovable = (w) => isPoint(w?.start) && isPoint(w.end) && isPoint(w.normal) && Number.isFinite(w.min) && Number.isFinite(w.max)
 
 /** Reject malformed responses early so the viewer never crashes on bad data. */
 export function parseLayoutResponse(data) {
@@ -23,6 +29,9 @@ export function parseLayoutResponse(data) {
       windows: Array.isArray(c.windows) ? c.windows : [],
       entrances: Array.isArray(c.entrances) ? c.entrances : [],
       parking: Array.isArray(c.parking) ? c.parking : [],
+      furniture: list(c.furniture, isFurniture),
+      wall_outlines: list(c.wall_outlines, isOutline),
+      movable_walls: list(c.movable_walls, isMovable),
       measurements: c.measurements ?? {},
       score: c.score ?? {},
       validation: c.validation ?? { valid: false, warnings: [], errors: [] },
@@ -39,6 +48,30 @@ export async function generateLayout(body, { signal } = {}) {
     timeoutMs: GENERATE_TIMEOUT_MS,
   })
   return parseLayoutResponse(data)
+}
+
+/** The rooms of a plan, all the engine needs to change or reopen it. */
+export const compactPlan = (candidate) => ({
+  rooms: candidate.rooms.map((r) => ({ id: r.id, type: r.type, polygon: r.polygon.map(({ x, y }) => ({ x, y })) })),
+  spaciousness: candidate.spaciousness ?? 'standard',
+  added_rooms: candidate.added_rooms ?? [],
+})
+
+/**
+ * Change a plan: move a wall, swap rooms, plan the unlocked rooms again, or only
+ * check it. `request` is the generate request the plan came from.
+ */
+export async function editLayout(source, candidate, operation, { signal } = {}) {
+  const { plot, rooms, entrance, preferences } = source
+  const data = await request(ENGINE_URL, '/api/v1/layouts/edit', {
+    method: 'POST',
+    body: { plot, rooms, entrance, preferences, plan: compactPlan(candidate), operation },
+    signal,
+    timeoutMs: EDIT_TIMEOUT_MS,
+  })
+  const result = parseLayoutResponse(data)
+  if (!result.candidates.length) throw new ApiError({ code: 'BAD_RESPONSE', message: 'Unexpected engine response: no plan' })
+  return result
 }
 
 export const engineHealth = (signal) => request(ENGINE_URL, '/api/v1/health', { signal, timeoutMs: 5000 })
