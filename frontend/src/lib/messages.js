@@ -5,6 +5,10 @@ const WARNINGS = {
     body: 'No parking bay fits this plot shape together with the rest of the programme. The other rooms are unaffected.',
     detail: w?.details,
   }),
+  STAIRCASE_OMITTED: () => ({
+    title: 'No room for a staircase',
+    body: 'The house and a staircase do not fit on this plot together. The roof needs an outside stair, or plan fewer or smaller rooms.',
+  }),
   PROGRAM_DEGRADED: () => ({
     title: 'A smaller programme was planned',
     body: 'The full programme did not fit this plot, so the engine planned a reduced version (fewer bedrooms or no dining). Try a larger plot, smaller setback or fewer rooms for the full programme.',
@@ -35,6 +39,13 @@ const ERRORS = {
     title: 'The programme does not fit this plot',
     body: 'No valid layout exists for these rooms on this plot after the setback. Reduce the number or size of rooms, lower the setback, or use a larger plot.',
   },
+  EDIT_INVALID: {
+    title: 'That change is not possible',
+  },
+  EDIT_NO_ALTERNATIVE: {
+    title: 'No other arrangement found',
+    body: 'No other good arrangement keeps the locked rooms where they are. Unlock a room, or move a wall first.',
+  },
   REQUEST_TIMEOUT: {
     title: 'Generation took too long',
     body: 'The engine stopped after its time limit. Try a simpler plot outline or fewer rooms.',
@@ -63,5 +74,7 @@ export function describeError(err) {
     title: 'Request failed',
     body: err?.message ?? 'Something went wrong.',
   }
-  return { code, ...base, errorId: err?.details?.error_id, fieldErrors: err?.details?.errors }
+  // Only the edit messages are written by the engine for the user to read.
+  const body = code === 'EDIT_INVALID' ? err.message : base.body
+  return { code, ...base, body, errorId: err?.details?.error_id, fieldErrors: err?.details?.errors }
 }

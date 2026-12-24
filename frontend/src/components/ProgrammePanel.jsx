@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { LIMITS, ROOM_TYPES, ZONES, ENTRANCE_SIDES, entranceSideLabel } from '../lib/limits.js'
 import { PROGRAMME_PRESETS } from '../lib/presets.js'
 import { fmtNumber, sqftToSqm, sqmToSqft } from '../lib/units.js'
@@ -72,11 +73,14 @@ export default function ProgrammePanel({ project, dispatch, validation, plotArea
         <Card title="Preferences">
           <div className="space-y-2 text-sm text-gray-300">
             <Check label="Include car parking" checked={preferences.parking} onChange={(v) => dispatch({ type: 'preferences/set', patch: { parking: v } })} />
+            <Check label="Staircase to the roof" hint="Also for a ground-floor-only house, so the roof can be reached." checked={preferences.staircase !== false} onChange={(v) => dispatch({ type: 'preferences/set', patch: { staircase: v } })} />
+            <Check label="Prefer Vastu directions" hint="Chooses between sound plans; it never breaks a planning rule." checked={preferences.vastu} onChange={(v) => dispatch({ type: 'preferences/set', patch: { vastu: v } })} />
             <Check label="Prioritise ventilation" checked={preferences.ventilation_priority} onChange={(v) => dispatch({ type: 'preferences/set', patch: { ventilation_priority: v } })} />
             <Check label="Prioritise natural light" checked={preferences.natural_light_priority} onChange={(v) => dispatch({ type: 'preferences/set', patch: { natural_light_priority: v } })} />
-            <Field label="Room sizes" hint="“Generous” lets rooms grow toward their maximum so the house uses more of the plot.">
+            <Field label="Room sizes" hint="“Automatic” makes rooms bigger when the plot has space to spare.">
               {(id, cls) => (
-                <select id={id} className={cls} value={preferences.spaciousness ?? 'standard'} onChange={(e) => dispatch({ type: 'preferences/set', patch: { spaciousness: e.target.value } })}>
+                <select id={id} className={cls} value={preferences.spaciousness ?? 'auto'} onChange={(e) => dispatch({ type: 'preferences/set', patch: { spaciousness: e.target.value } })}>
+                  <option value="auto">Automatic (fit the plot)</option>
                   <option value="standard">Standard</option>
                   <option value="generous">Generous (use more of the plot)</option>
                 </select>
@@ -99,12 +103,16 @@ export default function ProgrammePanel({ project, dispatch, validation, plotArea
   )
 }
 
-function Check({ label, checked, onChange }) {
+function Check({ label, hint, checked, onChange }) {
+  const hintId = useId()
   return (
-    <label className="flex cursor-pointer items-center gap-2">
-      <input type="checkbox" className="h-4 w-4 accent-indigo-500" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
+    <div>
+      <label className="flex cursor-pointer items-center gap-2">
+        <input type="checkbox" className="h-4 w-4 accent-indigo-500" checked={!!checked} aria-describedby={hint ? hintId : undefined} onChange={(e) => onChange(e.target.checked)} />
+        {label}
+      </label>
+      {hint && <p id={hintId} className="ml-6 text-xs text-gray-500">{hint}</p>}
+    </div>
   )
 }
 

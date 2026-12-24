@@ -52,6 +52,11 @@ export function projectReducer(state, action) {
       return { ...state, entrance: { ...state.entrance, ...action.patch } }
     case 'preferences/set':
       return { ...state, preferences: { ...state.preferences, ...action.patch } }
+    case 'plan/save': {
+      // Reopening a plan saves the same one again: that is not a change of the project.
+      const same = JSON.stringify(state.savedPlan) === JSON.stringify(action.plan)
+      return same ? state : { ...state, savedPlan: action.plan }
+    }
     case 'candidateCount':
       return { ...state, candidateCount: action.value }
     default:

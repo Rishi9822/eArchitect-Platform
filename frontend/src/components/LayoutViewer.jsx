@@ -1,32 +1,40 @@
 import { useMemo, useRef, useState } from 'react'
-import { bounds } from '../lib/geometry.js'
+import { bounds, pointInPolygon } from '../lib/geometry.js'
 import { ZONE_COLORS, roomLabels, zoneOf } from '../lib/layoutDisplay.js'
+import { doorShapes, furnitureShapes, furnitureTitle, windowShapes } from '../lib/planGeometry.js'
 import { fmtNumber, sqmToSqft } from '../lib/units.js'
 import { Button } from './ui.jsx'
 import { fitView, useViewport } from './useViewport.js'
+import WallHandles from './WallHandles.jsx'
 
+const CLICK_PX = 4
 const ring = (pts) => pts.map((p) => `${p.x},${-p.y}`).join(' ')
+const closedPath = (pts) => `M${pts.map((p) => `${p.x} ${-p.y}`).join('L')}Z`
 
 const LAYERS = [
   ['rooms', 'Rooms'],
+  ['furniture', 'Furniture'],
   ['dimensions', 'Dimensions'],
   ['doors', 'Doors'],
   ['windows', 'Windows'],
   ['site', 'Site & setback'],
 ]
 
-export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef: externalRef }) {
+/** `edit` is set while the plan is being edited: { selected, locked, busy, onSelect(id), onMoveWall(wall, distance) }. */
+export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef: externalRef, edit = null }) {
   const plot = result.plot.boundary
   const footprint = candidate.footprint?.boundary
-  const { svgRef: ownRef, view, setView, zoom, panByPixels, worldPerPixel } = useViewport(footprint ?? plot)
+  const { svgRef: ownRef, view, setView, zoom, panByPixels, worldPerPixel, toWorld } = useViewport(footprint ?? plot)
   const panRef = useRef(null)
-  const [layers, setLayers] = useState({ rooms: true, dimensions: true, doors: true, windows: true, site: true })
+  const [layers, setLayers] = useState({ rooms: true, furniture: true, dimensions: true, doors: true, windows: true, site: true })
   const [hover, setHover] = useState(null)
   const px = worldPerPixel()
 
   const labels = useMemo(() => roomLabels(candidate.rooms), [candidate.rooms])
   const roomById = useMemo(() => Object.fromEntries(candidate.rooms.map((r) => [r.id, r])), [candidate.rooms])
   const wallById = useMemo(() => Object.fromEntries(candidate.walls.map((w) => [w.id, w])), [candidate.walls])
+  // Walls drawn to scale with their openings cut out; plain lines if the engine sent none.
+  const outlines = candidate.wall_outlines?.length > 0
   const buildable = result.buildable_area?.boundary
 
   const setRef = (node) => {
@@ -62,15 +70,22 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         className="print-area h-[34rem] w-full touch-none select-none rounded-xl border border-white/10 bg-[#0e121b]"
         fontFamily="Inter, system-ui, sans-serif"
         onPointerDown={(e) => {
-          panRef.current = { x: e.clientX, y: e.clientY }
+          panRef.current = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY }
           e.currentTarget.setPointerCapture?.(e.pointerId)
         }}
         onPointerMove={(e) => {
           if (!panRef.current) return
           panByPixels(e.clientX - panRef.current.x, e.clientY - panRef.current.y)
-          panRef.current = { x: e.clientX, y: e.clientY }
+          panRef.current = { ...panRef.current, x: e.clientX, y: e.clientY }
         }}
-        onPointerUp={() => { panRef.current = null }}
+        onPointerUp={(e) => {
+          const pan = panRef.current
+          panRef.current = null
+          if (!edit || !pan || Math.hypot(e.clientX - pan.startX, e.clientY - pan.startY) > CLICK_PX) return
+          const at = toWorld(e.clientX, e.clientY)
+          const room = at && candidate.rooms.find((r) => pointInPolygon(at, r.polygon))
+          if (room) edit.onSelect(room.id)
+        }}
         onPointerCancel={() => { panRef.current = null }}
         style={{ cursor: 'grab' }}
       >
@@ -88,11 +103,43 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
 
         {layers.rooms && (
           <g>
+            {candidate.rooms.map((r) => (
+              <polygon
+                key={r.id} points={ring(r.polygon)} fill={ZONE_COLORS[zoneOf(r)]} fillOpacity={hover === r.id ? 0.5 : 0.28} stroke="none"
+                onPointerEnter={() => setHover(r.id)} onPointerLeave={() => setHover(null)}
+              >
+                <title>{`${labels[r.id]} · ${area(r.area_sqm)}`}</title>
+              </polygon>
+            ))}
+          </g>
+        )}
+
+        {layers.furniture && (
+          <g fill="none" stroke="#94a3b8" strokeWidth={Math.max(0.015, px * 0.8)} strokeLinejoin="round">
+            {candidate.furniture?.map((f) => (
+              <g key={f.id} data-furniture={f.type}>
+                <title>{furnitureTitle(f)}</title>
+                {furnitureShapes(f).map((s, i) => <Shape key={i} shape={s} />)}
+              </g>
+            ))}
+          </g>
+        )}
+
+        {edit && (
+          <g data-export-hide className="no-print" pointerEvents="none">
+            {candidate.rooms.filter((r) => edit.selected.includes(r.id)).map((r) => (
+              <polygon key={r.id} points={ring(r.polygon)} fill="#a78bfa" fillOpacity="0.25" stroke="#c4b5fd" strokeWidth={px * 3} />
+            ))}
+          </g>
+        )}
+
+        {layers.rooms && (
+          <g pointerEvents="none" stroke="#0e121b" strokeOpacity="0.75" paintOrder="stroke" strokeLinejoin="round">
             {candidate.rooms.map((r) => {
               const b = bounds(r.polygon)
               const c = r.centroid ?? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }
               const fs = Math.min(0.55, Math.max(0.22, Math.min(b.width, b.height) / 7))
-              const active = hover === r.id
+              const locked = edit?.locked.includes(r.id)
               const fits = (text, size) => text.length * size * 0.56 <= b.width - 0.2
               const areaText = area(r.area_sqm)
               const dimText = ` · ${fmtNumber(b.width, 1)}×${fmtNumber(b.height, 1)} m`
@@ -100,17 +147,15 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
               const areaSize = fits(areaText + (showDims ? dimText : ''), fs * 0.82) ? fs * 0.82 : fs * 0.82 * Math.max(0.5, (b.width - 0.2) / ((areaText.length) * fs * 0.82 * 0.56))
               const nameSize = fits(labels[r.id], fs) ? fs : fs * Math.max(0.5, (b.width - 0.2) / (labels[r.id].length * fs * 0.56))
               return (
-                <g key={r.id} onPointerEnter={() => setHover(r.id)} onPointerLeave={() => setHover(null)}>
-                  <polygon points={ring(r.polygon)} fill={ZONE_COLORS[zoneOf(r)]} fillOpacity={active ? 0.5 : 0.28} stroke="none">
-                    <title>{`${labels[r.id]} · ${area(r.area_sqm)}`}</title>
-                  </polygon>
-                  <text x={c.x} y={-c.y - fs * 0.2} fontSize={nameSize} fontWeight="600" textAnchor="middle" fill="#f1f5f9" pointerEvents="none">
+                <g key={r.id} strokeWidth={fs * 0.28}>
+                  <text x={c.x} y={-c.y - fs * 0.2} fontSize={nameSize} fontWeight="600" textAnchor="middle" fill="#f1f5f9">
                     {labels[r.id]}
                   </text>
-                  <text x={c.x} y={-c.y + fs * 1.0} fontSize={areaSize} textAnchor="middle" fill="#cbd5e1" pointerEvents="none">
+                  <text x={c.x} y={-c.y + fs * 1.0} fontSize={areaSize} textAnchor="middle" fill="#cbd5e1">
                     {areaText}
                     {showDims ? dimText : ''}
                   </text>
+                  {locked && <text data-export-hide className="no-print" x={c.x} y={-c.y - fs * 1.3} fontSize={fs} textAnchor="middle">🔒</text>}
                 </g>
               )
             })}
@@ -118,7 +163,9 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         )}
 
         <g>
-          {candidate.walls.map((w) => (
+          {outlines ? candidate.wall_outlines.map((w, i) => (
+            <path key={i} data-wall={w.type} fillRule="evenodd" d={[w.boundary, ...w.holes].map(closedPath).join('')} fill={w.type === 'exterior' ? '#f1f5f9' : '#94a3b8'} />
+          )) : candidate.walls.map((w) => (
             <line
               key={w.id}
               x1={w.start.x} y1={-w.start.y} x2={w.end.x} y2={-w.end.y}
@@ -129,8 +176,12 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
           ))}
         </g>
 
-        {layers.doors && candidate.doors.map((d) => <Door key={d.id} door={d} wall={wallById[d.wall_id]} roomById={roomById} px={px} />)}
-        {layers.windows && candidate.windows.map((w) => <WindowMark key={w.id} win={w} wall={wallById[w.wall_id]} px={px} />)}
+        {layers.doors && candidate.doors.map((d) => (
+          <Opening key={d.id} item={d} wall={wallById[d.wall_id]} cut={!outlines} px={px} colour="#fbbf24" shapes={doorShapes(d, wallById[d.wall_id], roomById)} />
+        ))}
+        {layers.windows && candidate.windows.map((w) => (
+          <Opening key={w.id} item={w} wall={wallById[w.wall_id]} cut={!outlines} px={px} colour="#38bdf8" shapes={windowShapes(w, wallById[w.wall_id])} />
+        ))}
 
         {candidate.entrances.map((e) => (
           <g key={e.id}>
@@ -142,6 +193,13 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         {candidate.parking.map((p) => (
           <polygon key={p.id} points={ring(p.polygon)} fill="none" stroke="#94a3b8" strokeWidth={px * 1.5} strokeDasharray={`${px * 5} ${px * 3}`} />
         ))}
+
+        {edit && (
+          <WallHandles
+            key={candidate.id} walls={candidate.movable_walls ?? []} labels={labels} disabled={!!edit.busy}
+            toWorld={toWorld} px={px} onMove={edit.onMoveWall}
+          />
+        )}
       </svg>
 
       <Legend />
@@ -149,65 +207,31 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
   )
 }
 
-function wallDirection(wall) {
-  const dx = wall.end.x - wall.start.x
-  const dy = wall.end.y - wall.start.y
-  const len = Math.hypot(dx, dy) || 1
-  return { ux: dx / len, uy: dy / len }
-}
-
-function Door({ door, wall, roomById, px }) {
-  if (!wall) return null
-  const { ux, uy } = wallDirection(wall)
-  const half = (door.width ?? 0.9) / 2
-  const c = door.position
-  const a = { x: c.x - ux * half, y: c.y - uy * half }
-  const b = { x: c.x + ux * half, y: c.y + uy * half }
-  // Swing the leaf towards the room the door opens into (to_room, else from_room).
-  const target = roomById[door.to_room] ?? roomById[door.from_room]
-  let nx = -uy
-  let ny = ux
-  if (target?.centroid && (target.centroid.x - c.x) * nx + (target.centroid.y - c.y) * ny < 0) {
-    nx = -nx
-    ny = -ny
+function Shape({ shape }) {
+  if (shape.center && shape.from === undefined) return <circle cx={shape.center.x} cy={-shape.center.y} r={shape.radius} />
+  if (shape.center) {
+    const at = (angle) => {
+      const a = (angle * Math.PI) / 180
+      return `${shape.center.x + shape.radius * Math.cos(a)},${-(shape.center.y + shape.radius * Math.sin(a))}`
+    }
+    return <path d={`M${at(shape.from)} A${shape.radius},${shape.radius} 0 0 0 ${at(shape.to)}`} />
   }
-  const w = door.width ?? 0.9
-  const leafEnd = { x: a.x + nx * w, y: a.y + ny * w }
-  return (
-    <g>
-      <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke="#0e121b" strokeWidth={(wall.thickness ?? 0.15) + px * 2} />
-      <line x1={a.x} y1={-a.y} x2={leafEnd.x} y2={-leafEnd.y} stroke="#fbbf24" strokeWidth={px * 1.5} />
-      <path
-        d={`M${leafEnd.x},${-leafEnd.y} A${w},${w} 0 0 ${nx * uy - ny * ux > 0 ? 0 : 1} ${b.x},${-b.y}`}
-        fill="none" stroke="#fbbf24" strokeWidth={px} opacity="0.7"
-      />
-    </g>
-  )
+  if (shape.closed) return <polygon points={ring(shape.points)} />
+  return <polyline points={ring(shape.points)} strokeDasharray={shape.dashed ? '0.25 0.15' : undefined} />
 }
 
-function WindowMark({ win, wall, px }) {
+/** A door or window. `cut` clears the wall behind it when walls are drawn as plain lines. */
+function Opening({ item, wall, cut, px, colour, shapes }) {
   if (!wall) return null
-  const { ux, uy } = wallDirection(wall)
-  const half = (win.width ?? 1.2) / 2
-  const c = win.position
-  const t = (wall.thickness ?? 0.15) / 2
-  const nx = -uy
-  const ny = ux
-  const pts = [
-    [c.x - ux * half, c.y - uy * half],
-    [c.x + ux * half, c.y + uy * half],
-  ]
+  const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) || 1
+  const half = (item.width ?? 0.9) / 2
+  const dx = ((wall.end.x - wall.start.x) / length) * half
+  const dy = ((wall.end.y - wall.start.y) / length) * half
+  const c = item.position
   return (
-    <g>
-      <line x1={pts[0][0]} y1={-pts[0][1]} x2={pts[1][0]} y2={-pts[1][1]} stroke="#0e121b" strokeWidth={(wall.thickness ?? 0.15) + px} />
-      {[-1, 1].map((s) => (
-        <line
-          key={s}
-          x1={pts[0][0] + nx * t * s * 0.5} y1={-(pts[0][1] + ny * t * s * 0.5)}
-          x2={pts[1][0] + nx * t * s * 0.5} y2={-(pts[1][1] + ny * t * s * 0.5)}
-          stroke="#38bdf8" strokeWidth={px * 1.5}
-        />
-      ))}
+    <g fill="none" stroke={colour} strokeWidth={px * 1.5}>
+      {cut && <line x1={c.x - dx} y1={-(c.y - dy)} x2={c.x + dx} y2={-(c.y + dy)} stroke="#0e121b" strokeWidth={(wall.thickness ?? 0.15) + px * 2} />}
+      {shapes.map((s, i) => <Shape key={i} shape={s} />)}
     </g>
   )
 }

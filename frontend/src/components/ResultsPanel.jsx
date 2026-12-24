@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react'
-import { exportJson, exportPng, exportSvg } from '../lib/export.js'
-import { adjacencyChecks, roomLabels, zoneOf } from '../lib/layoutDisplay.js'
+import { exportDxf, exportJson, exportPng, exportSvg } from '../lib/export.js'
+import { addedSpacesNote, adjacencyChecks, layoutKind, roomLabels, withRoomNames, zoneOf } from '../lib/layoutDisplay.js'
 import { fmtNumber, fmtPercent, sqmToSqft } from '../lib/units.js'
+import EditPanel from './EditPanel.jsx'
 import LayoutViewer from './LayoutViewer.jsx'
+import VastuCard from './VastuCard.jsx'
 import WarningsList from './WarningsList.jsx'
 import { Alert, Badge, Button, Card, Stat } from './ui.jsx'
 
@@ -25,17 +27,18 @@ const SCORE_LABELS = {
   constraint_compliance: 'Rule compliance',
 }
 
-const prettyVariation = (v) =>
-  (v ?? '').replace(/_mirror$/, ' (mirrored)').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
-export default function ResultsPanel({ result, selectedId, onSelect, projectName, onEstimate }) {
+export default function ResultsPanel({ result, selectedId, onSelect, projectName, onEstimate, editing = null }) {
   const [units, setUnits] = useState('sqft')
   const [exporting, setExporting] = useState(null)
   const [exportError, setExportError] = useState(null)
+  const [editMode, setEditMode] = useState(false)
+  const [picked, setPicked] = useState([])
   const svgRef = useRef(null)
 
   const candidates = result.candidates
-  const candidate = candidates.find((c) => c.id === selectedId) ?? candidates[0]
+  const base = candidates.find((c) => c.id === selectedId) ?? candidates[0]
+  const candidate = editing?.current ?? base
   const m = candidate.measurements
   const labels = roomLabels(candidate.rooms)
   const area = (sqm) => (units === 'sqft' ? `${fmtNumber(sqmToSqft(sqm), 0)} sq ft` : `${fmtNumber(sqm, 1)} m²`)
@@ -46,6 +49,7 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
     try {
       if (kind === 'png') await exportPng(svgRef.current, projectName)
       if (kind === 'svg') exportSvg(svgRef.current, projectName)
+      if (kind === 'dxf') exportDxf(result, candidate, projectName)
       if (kind === 'json') exportJson({ layout: result.layout, plot: result.plot, candidate }, projectName)
       if (kind === 'pdf') window.print()
     } catch (err) {
@@ -59,6 +63,12 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
     .filter(([k, v]) => k in SCORE_LABELS && typeof v === 'number')
     .sort((a, b) => a[1] - b[1])
 
+  const togglePick = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  const edit = editMode && editing
+    ? { selected: picked, locked: editing.locked, busy: editing.busy, onSelect: togglePick, onMoveWall: editing.moveWall }
+    : null
+  const unfurnished = (candidate.validation.warnings ?? []).filter((w) => w?.code === 'FURNITURE_DOES_NOT_FIT')
+  const addedNote = addedSpacesNote(candidate)
   const adjacency = adjacencyChecks(candidate.score.adjacency_breakdown)
 
   return (
@@ -66,23 +76,27 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
       <WarningsList warnings={result.warnings} />
 
       <div className="no-print grid gap-3 sm:grid-cols-3">
-        {candidates.map((c, i) => {
-          const active = c.id === candidate.id
+        {candidates.map((original, i) => {
+          const changed = editing?.editedPlan(original.id) ?? null
+          const c = changed ?? original
+          const active = original.id === base.id
           return (
             <button
-              key={c.id}
+              key={original.id}
               type="button"
-              onClick={() => onSelect(c.id)}
+              onClick={() => { setPicked([]); onSelect(original.id) }}
               aria-pressed={active}
               className={`rounded-xl border p-3 text-left transition-colors ${
                 active ? 'border-indigo-400/70 bg-indigo-500/10' : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-gray-100">Option {i + 1}</span>
+                <span className="text-sm font-semibold text-gray-100">
+                  Option {i + 1}{changed && <span className="ml-1.5 text-xs font-medium text-violet-300">edited</span>}
+                </span>
                 <Badge tone={c.validation.valid ? 'good' : 'bad'}>{c.validation.valid ? 'Valid' : 'Issues'}</Badge>
               </div>
-              <p className="mt-1 text-xs text-gray-400">{prettyVariation(c.variation)}</p>
+              <p className="mt-1 text-xs text-gray-400">{layoutKind(c)}</p>
               <p className="mt-2 text-xs text-gray-300">
                 Score {fmtNumber((c.score.overall ?? 0) * 100, 0)} / 100 · {fmtNumber(c.measurements.built_up_area_sqft, 0)} sq ft built
               </p>
@@ -92,7 +106,7 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
       </div>
 
       <Card
-        title={`Floor plan · Option ${candidates.indexOf(candidate) + 1}`}
+        title={`Floor plan · Option ${candidates.indexOf(base) + 1}${editing?.edited ? ' (edited)' : ''}`}
         actions={
           <div className="no-print flex flex-wrap items-center gap-1.5">
             <div className="mr-2 inline-flex rounded-lg bg-white/5 p-0.5 text-xs" role="group" aria-label="Units">
@@ -108,8 +122,9 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
                 </button>
               ))}
             </div>
-            {['png', 'svg', 'pdf', 'json'].map((k) => (
-              <Button key={k} size="sm" disabled={exporting !== null} onClick={() => runExport(k)}>
+            {editing && !editMode && <Button size="sm" variant="primary" onClick={() => setEditMode(true)}>Edit plan</Button>}
+            {['png', 'svg', 'pdf', 'dxf', 'json'].map((k) => (
+              <Button key={k} size="sm" title={k === 'dxf' ? 'For AutoCAD and other CAD programs' : undefined} disabled={exporting !== null} onClick={() => runExport(k)}>
                 {k.toUpperCase()}
               </Button>
             ))}
@@ -120,14 +135,24 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
         }
       >
         {exportError && <Alert tone="bad" title="Export failed">{exportError}</Alert>}
-        <LayoutViewer result={result} candidate={candidate} units={units} svgRef={svgRef} />
+        {edit && (
+          <EditPanel
+            editing={editing} candidate={candidate} labels={labels} selected={picked} onSelect={togglePick}
+            onDone={() => { setEditMode(false); setPicked([]) }}
+          />
+        )}
+        <LayoutViewer result={result} candidate={candidate} units={units} svgRef={svgRef} edit={edit} />
+        {addedNote && <p className="mt-3 text-xs text-gray-400">{addedNote}</p>}
+        {unfurnished.map((w, i) => (
+          <p key={i} className="mt-1 text-xs text-amber-300">⚠ {withRoomNames(w.message, labels)}</p>
+        ))}
       </Card>
 
       {!candidate.validation.valid && (
         <Alert tone="bad" title="This option has validation issues">
           <ul className="list-disc pl-4">
             {(candidate.validation.errors ?? []).slice(0, 6).map((e, i) => (
-              <li key={i}>{e.message ?? e.code ?? String(e)}</li>
+              <li key={i}>{withRoomNames(e.message ?? e.code ?? String(e), labels)}</li>
             ))}
           </ul>
         </Alert>
@@ -187,6 +212,8 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
           </ul>
         </Card>
       )}
+
+      <VastuCard vastu={candidate.vastu} labels={labels} />
 
       <Card title="Room schedule" className="no-print">
         <div className="overflow-x-auto">

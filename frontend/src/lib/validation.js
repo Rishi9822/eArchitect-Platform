@@ -171,6 +171,8 @@ export function buildGenerateRequest(project) {
       parking: project.rooms.some((r) => r.type === 'parking') || !!project.preferences.parking,
       ventilation_priority: !!project.preferences.ventilation_priority,
       natural_light_priority: !!project.preferences.natural_light_priority,
+      staircase: project.preferences.staircase !== false,
+      vastu: project.preferences.vastu === true,
       ...(project.preferences.spaciousness ? { spaciousness: project.preferences.spaciousness } : {}),
     },
     candidate_count: project.candidateCount,

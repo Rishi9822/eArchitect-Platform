@@ -105,7 +105,10 @@ export function defaultProject(name = 'Untitled project') {
       parking: false,
       ventilation_priority: true,
       natural_light_priority: true,
+      staircase: true,
+      vastu: false,
     },
+    savedPlan: null,
     candidateCount: LIMITS.MAX_CANDIDATES,
   }
 }

@@ -5,11 +5,13 @@ import ErrorPanel from '../components/ErrorPanel.jsx'
 import PlotPanel from '../components/PlotPanel.jsx'
 import ProgrammePanel from '../components/ProgrammePanel.jsx'
 import ResultsPanel from '../components/ResultsPanel.jsx'
+import { compactPlan } from '../api/engine.js'
 import { Alert, Button, Spinner } from '../components/ui.jsx'
 import { buildGenerateRequest, validateProject } from '../lib/validation.js'
 import { projectReducer } from '../state/projectReducer.js'
 import { projectStore } from '../state/storage.js'
 import { useGenerate } from '../state/useGenerate.js'
+import { usePlanEditing } from '../state/usePlanEditing.js'
 
 const STEPS = [
   ['plot', '1 · Plot'],
@@ -38,12 +40,19 @@ function Editor({ initial }) {
   const [selectedId, setSelectedId] = useState(null)
   const [saveState, setSaveState] = useState('saved')
   const generation = useGenerate()
-  const [generatedKey, setGeneratedKey] = useState(null)
+  // What the shown layouts were made from; the form may have changed since.
+  const [source, setSource] = useState(null) // { inputs, key }
   const first = useRef(true)
 
   const validation = useMemo(() => validateProject(project), [project])
   const requestKey = useMemo(() => (validation.ok ? JSON.stringify(buildGenerateRequest(project)) : null), [project, validation.ok])
-  const stale = generation.result && generatedKey !== null && generatedKey !== requestKey
+  const stale = generation.result && source !== null && source.key !== requestKey
+  const request = useMemo(() => (source ? JSON.parse(source.key) : null), [source])
+
+  const result = generation.result
+  const base = result?.candidates.find((c) => c.id === selectedId) ?? result?.candidates[0]
+  const editing = usePlanEditing(request, base)
+  const selected = editing.current
 
   // Debounced autosave.
   useEffect(() => {
@@ -59,21 +68,38 @@ function Editor({ initial }) {
     return () => clearTimeout(t)
   }, [project])
 
+  // Reopen the plan the project was left with.
+  const { restore } = generation
+  useEffect(() => {
+    const plan = initial.savedPlan
+    if (!plan) return
+    restore(plan).then((restored) => {
+      if (restored) setSource({ inputs: plan.inputs, key: JSON.stringify(buildGenerateRequest(plan.inputs)) })
+    })
+  }, [initial, restore])
+
+  // The plan on the screen is the one that is saved, with the inputs it belongs to.
+  useEffect(() => {
+    if (selected && source) dispatch({ type: 'plan/save', plan: { ...compactPlan(selected), inputs: source.inputs } })
+  }, [selected, source])
+
   const generate = async () => {
     if (!validation.ok) {
       setStep(validation.plot.errors.length ? 'plot' : 'programme')
       return
     }
+    if (editing.anyEdited && !window.confirm('New layouts replace the plan you edited. Continue?')) return
     setStep('results')
-    const result = await generation.run(project)
-    if (result) {
-      setGeneratedKey(requestKey)
-      setSelectedId(result.best_candidate_id ?? result.candidates[0]?.id ?? null)
+    const { plot, rooms, entrance, preferences, candidateCount } = project
+    const made = await generation.run(project)
+    if (made) {
+      editing.clear()
+      setSource({ inputs: { plot, rooms, entrance, preferences, candidateCount }, key: requestKey })
+      setSelectedId(made.best_candidate_id ?? made.candidates[0]?.id ?? null)
     }
   }
 
-  const result = generation.result
-  const selected = result?.candidates.find((c) => c.id === selectedId) ?? result?.candidates[0]
+  const restoring = generation.status === 'loading' && generation.task === 'restore'
   const loading = generation.status === 'loading'
 
   return (
@@ -94,7 +120,7 @@ function Editor({ initial }) {
           <Button variant="danger" onClick={generation.cancel}>Cancel</Button>
         ) : null}
         <Button variant="primary" disabled={loading} onClick={generate}>
-          {loading ? <><Spinner /> Generating… {Math.floor(generation.elapsedMs / 1000)}s</> : 'Generate layouts'}
+          {loading ? <><Spinner /> {restoring ? 'Opening…' : 'Generating…'} {Math.floor(generation.elapsedMs / 1000)}s</> : 'Generate layouts'}
         </Button>
       </div>
 
@@ -119,9 +145,10 @@ function Editor({ initial }) {
 
       {step === 'results' && (
         <div className="space-y-4">
-          {loading && (
+          {restoring && <Alert tone="info" title="Opening your saved plan…" />}
+          {loading && !restoring && (
             <Alert tone="info" title="Planning layouts…">
-              Trying several architectural arrangements for your plot. Irregular plots can take up to about 15 seconds.
+              Trying several architectural arrangements for your plot. Irregular plots can take up to about 30 seconds.
             </Alert>
           )}
           <ErrorPanel error={generation.error} onRetry={generate} />
@@ -139,6 +166,7 @@ function Editor({ initial }) {
               selectedId={selected?.id}
               onSelect={setSelectedId}
               projectName={project.name}
+              editing={editing}
               onEstimate={() => setStep('estimate')}
             />
           )}

@@ -14,6 +14,8 @@ export const LIMITS = Object.freeze({
   MAX_ENTRANCE_WIDTH_USEFUL_M: 2.4,
   MIN_PLOT_AREA_SQM: 40,
   MAX_CANDIDATES: 3,
+  MAX_PLAN_ROOMS: 60,
+  MAX_PLAN_ROOM_VERTICES: 40,
 })
 
 export const ROOM_TYPES = Object.freeze([
@@ -32,9 +34,13 @@ export const ROOM_TYPES = Object.freeze([
   { value: 'parking', label: 'Parking', defaultArea: 180, zone: 'parking' },
 ])
 
-export const ROOM_LABELS = Object.freeze(
-  Object.fromEntries(ROOM_TYPES.map((t) => [t.value, t.label])),
-)
+// Spaces the engine adds itself; they cannot be picked in the room list.
+export const ENGINE_ROOM_LABELS = Object.freeze({ staircase: 'Staircase', passage: 'Passage', corridor: 'Passage', bathroom: 'Bathroom' })
+
+export const ROOM_LABELS = Object.freeze({
+  ...Object.fromEntries(ROOM_TYPES.map((t) => [t.value, t.label])),
+  ...ENGINE_ROOM_LABELS,
+})
 
 export const ZONES = ['public', 'private', 'service', 'parking']
 export const SIDES = ['north', 'east', 'south', 'west']
