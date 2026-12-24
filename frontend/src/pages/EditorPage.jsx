@@ -5,8 +5,11 @@ import ErrorPanel from '../components/ErrorPanel.jsx'
 import PlotPanel from '../components/PlotPanel.jsx'
 import ProgrammePanel from '../components/ProgrammePanel.jsx'
 import ResultsPanel from '../components/ResultsPanel.jsx'
+import PlanThumb from '../components/PlanThumb.jsx'
+import StepNav from '../components/StepNav.jsx'
 import { compactPlan } from '../api/engine.js'
-import { Alert, Button, Spinner } from '../components/ui.jsx'
+import { Alert, Button, Card, Spinner } from '../components/ui.jsx'
+import { fmtNumber, sqmToSqft } from '../lib/units.js'
 import { buildGenerateRequest, validateProject } from '../lib/validation.js'
 import { projectReducer } from '../state/projectReducer.js'
 import { projectStore } from '../state/storage.js'
@@ -14,10 +17,10 @@ import { useGenerate } from '../state/useGenerate.js'
 import { usePlanEditing } from '../state/usePlanEditing.js'
 
 const STEPS = [
-  ['plot', '1 · Plot'],
-  ['programme', '2 · Rooms'],
-  ['results', '3 · Layouts'],
-  ['estimate', '4 · Cost'],
+  { key: 'plot', name: 'Plot', title: 'Draw your plot', help: 'Set the shape of your land and the side the road is on.' },
+  { key: 'programme', name: 'Rooms', title: 'Choose your rooms', help: 'Pick a house size, then add or remove what you like.' },
+  { key: 'results', name: 'Layouts', title: 'Compare your floor plans', help: 'Choose an option, change it if you want, and download it.' },
+  { key: 'estimate', name: 'Cost', title: 'Estimate the cost', help: 'A planning estimate for the option you chose.' },
 ]
 
 export default function EditorPage() {
@@ -36,13 +39,15 @@ export default function EditorPage() {
 function Editor({ initial }) {
   const navigate = useNavigate()
   const [project, dispatch] = useReducer(projectReducer, initial)
-  const [step, setStep] = useState('plot')
+  const [step, setStep] = useState(initial.savedPlan ? 'results' : 'plot')
   const [selectedId, setSelectedId] = useState(null)
   const [saveState, setSaveState] = useState('saved')
   const generation = useGenerate()
   // What the shown layouts were made from; the form may have changed since.
   const [source, setSource] = useState(null) // { inputs, key }
   const first = useRef(true)
+  const headingRef = useRef(null)
+  const shownStep = useRef(step)
 
   const validation = useMemo(() => validateProject(project), [project])
   const requestKey = useMemo(() => (validation.ok ? JSON.stringify(buildGenerateRequest(project)) : null), [project, validation.ok])
@@ -67,6 +72,13 @@ function Editor({ initial }) {
     }, 500)
     return () => clearTimeout(t)
   }, [project])
+
+  // A new step starts at its heading, for the eye and for a screen reader.
+  useEffect(() => {
+    if (shownStep.current === step) return
+    shownStep.current = step
+    headingRef.current?.focus()
+  }, [step])
 
   // Reopen the plan the project was left with.
   const { restore } = generation
@@ -102,41 +114,48 @@ function Editor({ initial }) {
   const restoring = generation.status === 'loading' && generation.task === 'restore'
   const loading = generation.status === 'loading'
 
+  const stepIndex = STEPS.findIndex((s) => s.key === step)
+  const current = STEPS[stepIndex]
+  const previous = STEPS[stepIndex - 1]
+  const next = STEPS[stepIndex + 1]
+  const plotProblems = validation.plot.errors.length
+  const roomProblems = validation.programme.errors.length
+  const problems = (n) => `${n} thing${n > 1 ? 's' : ''} to fix`
+  const roomCount = `${validation.programme.totalRooms} rooms`
+  const plotSize = `${fmtNumber(sqmToSqft(validation.plot.area || 0), 0)} sq ft`
+  const status = {
+    plot: plotProblems ? { state: 'problem', text: problems(plotProblems) } : { state: 'done', text: plotSize },
+    programme: roomProblems ? { state: 'problem', text: problems(roomProblems) } : { state: 'done', text: roomCount },
+    results: loading ? { state: 'busy', text: restoring ? 'Opening…' : 'Planning…' }
+      : result && stale ? { state: 'problem', text: 'Out of date' }
+        : result ? { state: 'done', text: `${result.candidates.length} option${result.candidates.length > 1 ? 's' : ''}` }
+          : { state: 'todo', text: 'Not planned yet' },
+    estimate: { state: 'todo', text: selected ? 'Ready to estimate' : 'After the layouts' },
+  }
+  const generateFirst = step === 'programme' || (step === 'results' && (!result || stale))
+
   return (
-    <div className="space-y-4">
-      <div className="no-print flex flex-wrap items-center gap-3">
+    <div className="space-y-5">
+      <div className="no-print flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button variant="ghost" onClick={() => navigate('/')}><span aria-hidden="true">←</span> All projects</Button>
         <input
           aria-label="Project name"
-          className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xl font-semibold hover:border-white/10 focus:border-indigo-400 focus:bg-[#11151f] focus:outline-none"
+          className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xl font-semibold text-plum-800 hover:border-ash-300 focus:border-clay-500 focus:bg-white focus:outline-none"
           value={project.name}
           maxLength={80}
           onChange={(e) => dispatch({ type: 'rename', name: e.target.value })}
         />
-        <span className="text-xs text-gray-500" role="status">
-          {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Could not save (storage full?)' : 'Saved'}
+        <span className={`text-xs ${saveState === 'error' ? 'text-red-700' : 'text-ash-600'}`} role="status">
+          {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Could not save (storage full?)' : '✓ Saved'}
         </span>
-        <Button variant="ghost" onClick={() => navigate('/')}>All projects</Button>
-        {loading ? (
-          <Button variant="danger" onClick={generation.cancel}>Cancel</Button>
-        ) : null}
-        <Button variant="primary" disabled={loading} onClick={generate}>
-          {loading ? <><Spinner /> {restoring ? 'Opening…' : 'Generating…'} {Math.floor(generation.elapsedMs / 1000)}s</> : 'Generate layouts'}
-        </Button>
       </div>
 
-      <nav className="no-print flex gap-1 border-b border-white/10" aria-label="Steps">
-        {STEPS.map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-current={step === key ? 'step' : undefined}
-            onClick={() => setStep(key)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${step === key ? 'border-indigo-400 text-white' : 'border-transparent text-gray-400 hover:text-gray-200'}`}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      <StepNav steps={STEPS} current={step} status={status} onSelect={setStep} />
+
+      <header className="no-print">
+        <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold text-plum-800 outline-none">{current.title}</h1>
+        <p className="text-sm text-ash-600">{current.help}</p>
+      </header>
 
       {step === 'plot' && <PlotPanel plot={project.plot} dispatch={dispatch} validation={validation.plot} />}
       {step === 'programme' && (
@@ -146,19 +165,19 @@ function Editor({ initial }) {
       {step === 'results' && (
         <div className="space-y-4">
           {restoring && <Alert tone="info" title="Opening your saved plan…" />}
-          {loading && !restoring && (
-            <Alert tone="info" title="Planning layouts…">
-              Trying several architectural arrangements for your plot. Irregular plots can take up to about 30 seconds.
-            </Alert>
-          )}
-          <ErrorPanel error={generation.error} onRetry={generate} />
+          {loading && !restoring && <Planning plot={project.plot.points} elapsedMs={generation.elapsedMs} />}
+          <ErrorPanel error={generation.error} onRetry={generate} onChangeInputs={() => setStep('programme')} />
           {stale && !loading && (
             <Alert tone="warn" title="Inputs changed since this layout was generated" actions={<Button size="sm" onClick={generate}>Regenerate</Button>} />
           )}
           {!result && !loading && !generation.error && (
-            <Alert tone="info" title="No layouts yet">
-              {validation.ok ? 'Press “Generate layouts” to plan your rooms on this plot.' : 'Fix the highlighted problems on the Plot and Rooms steps first.'}
-            </Alert>
+            <Card className="text-center">
+              <PlanThumb plot={project.plot.points} className="mx-auto h-32 w-48" />
+              <h2 className="mt-3 text-lg font-semibold text-plum-800">No layouts yet</h2>
+              <p className="mt-1 text-sm text-ash-600">
+                {validation.ok ? `Press “Generate layouts” below to plan ${roomCount} on your ${plotSize} plot.` : 'Fix the marked problems on the Plot and Rooms steps first.'}
+              </p>
+            </Card>
           )}
           {result && (
             <ResultsPanel
@@ -181,6 +200,37 @@ function Editor({ initial }) {
           </Alert>
         )
       )}
+
+      <div className="no-print sticky bottom-0 z-10 -mx-4 border-t border-ash-200 bg-white/95 px-4 py-3 backdrop-blur" role="group" aria-label="Continue">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {previous && <Button className="mr-auto" onClick={() => setStep(previous.key)}><span aria-hidden="true">←</span> Back{' '}<span className="sr-only">to {previous.name}</span></Button>}
+          <p className={`text-sm max-md:sr-only ${previous ? '' : 'mr-auto'} ${validation.ok ? 'text-ash-600' : 'font-medium text-red-700'}`}>
+            {validation.ok ? `${plotSize} plot · ${roomCount}` : `${problems(plotProblems + roomProblems)} on ${plotProblems ? 'the Plot step' : 'the Rooms step'}`}
+          </p>
+          {loading && <Button variant="danger" onClick={generation.cancel}>Cancel</Button>}
+          {next && step !== 'programme' && (step !== 'results' || selected) && (
+            <Button variant={generateFirst || step === 'results' ? 'secondary' : 'primary'} className={step === 'plot' ? 'order-last' : ''} onClick={() => setStep(next.key)}>
+              Next: {next.name.toLowerCase()} <span aria-hidden="true">→</span>
+            </Button>
+          )}
+          <Button variant={generateFirst ? 'primary' : 'secondary'} disabled={loading} onClick={generate}>
+            {loading ? <><Spinner /> {restoring ? 'Opening…' : 'Generating…'} {Math.floor(generation.elapsedMs / 1000)}s</> : 'Generate layouts'}
+          </Button>
+        </div>
+      </div>
     </div>
+  )
+}
+
+function Planning({ plot, elapsedMs }) {
+  return (
+    <Card className="text-center">
+      <PlanThumb plot={plot} className="mx-auto h-32 w-48 animate-pulse" />
+      <div role="status">
+        <h2 className="mt-3 text-lg font-semibold text-plum-800">Planning layouts…</h2>
+        <p className="mt-1 text-sm text-ash-600">Trying many arrangements on your plot and checking each one. Irregular plots can take up to about 30 seconds.</p>
+      </div>
+      <p className="mt-2 text-sm tabular-nums text-ash-600" aria-hidden="true">{Math.floor(elapsedMs / 1000)} s</p>
+    </Card>
   )
 }

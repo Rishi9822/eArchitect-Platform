@@ -37,6 +37,15 @@ prefixes behind your reverse proxy, or set `VITE_ENGINE_URL` / `VITE_ESTIMATOR_U
 | `src/components/` | plot editor, programme form, layout viewer (SVG), results, estimate panel |
 | `src/pages/` | projects list, project editor (Plot → Rooms → Layouts → Cost), quick estimate |
 
+## Look and flow
+
+- The editor leads through four steps. Each one can be opened at any time; the marks show what is ready and what needs attention.
+  Rarely needed settings (exact corners, room dimensions, entrance width) are folded away.
+- The theme is light. Its four colour families are defined in `src/index.css` (`@theme`): `ash` for surfaces and text, `clay` for actions,
+  `sand` for highlights and warnings, `plum` for headings and information. Red is kept for errors. The drawings take their colours from
+  `src/lib/theme.js`, because an exported SVG or PNG has no stylesheet.
+- "Will it fit?" on the Rooms step is a rough estimate made in the browser (`src/lib/summary.js`); the engine decides.
+
 ## Changing a plan
 
 "Edit plan" on the Layouts step: drag a wall by its handle (or focus it, use the arrow keys and Enter),
@@ -48,7 +57,8 @@ The plan on the screen is saved with the project and opens again without a new g
 
 PNG, SVG, PDF (print), JSON and DXF. The DXF is R12 ASCII, one unit = 1 mm, with AIA layer names
 (`A-WALL-EXTR`, `A-DOOR`, `A-GLAZ`, `A-FURN`, `A-FLOR-STRS`, `C-PROP` ...). `A-AREA` (room outlines on the
-wall axes) is switched off when the file opens.
+wall axes) is switched off when the file opens. `L-SITE` holds the driveway, the path to the entrance and
+the garden, which `src/lib/site.js` works out from the plan.
 
 ## Notes
 

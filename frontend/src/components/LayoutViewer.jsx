@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
-import { bounds, pointInPolygon } from '../lib/geometry.js'
-import { ZONE_COLORS, roomLabels, zoneOf } from '../lib/layoutDisplay.js'
+import { bounds, clearSpan, pointInPolygon } from '../lib/geometry.js'
+import { roomLabels, zoneOf } from '../lib/layoutDisplay.js'
 import { doorShapes, furnitureShapes, furnitureTitle, windowShapes } from '../lib/planGeometry.js'
+import { siteShapes } from '../lib/site.js'
+import { DRAWING, ZONE_COLORS } from '../lib/theme.js'
 import { fmtNumber, sqmToSqft } from '../lib/units.js'
 import { Button } from './ui.jsx'
 import { fitView, useViewport } from './useViewport.js'
@@ -11,20 +13,24 @@ const CLICK_PX = 4
 const ring = (pts) => pts.map((p) => `${p.x},${-p.y}`).join(' ')
 const closedPath = (pts) => `M${pts.map((p) => `${p.x} ${-p.y}`).join('L')}Z`
 
+const ZONE_NAMES = {
+  public: 'Living areas', private: 'Private rooms', service: 'Kitchen, baths & stores', parking: 'Parking', circulation: 'Passage & stairs',
+}
+
 const LAYERS = [
   ['rooms', 'Rooms'],
   ['furniture', 'Furniture'],
   ['dimensions', 'Dimensions'],
   ['doors', 'Doors'],
   ['windows', 'Windows'],
-  ['site', 'Site & setback'],
+  ['site', 'Garden & setback'],
 ]
 
 /** `edit` is set while the plan is being edited: { selected, locked, busy, onSelect(id), onMoveWall(wall, distance) }. */
 export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef: externalRef, edit = null }) {
   const plot = result.plot.boundary
   const footprint = candidate.footprint?.boundary
-  const { svgRef: ownRef, view, setView, zoom, panByPixels, worldPerPixel, toWorld } = useViewport(footprint ?? plot)
+  const { svgRef: ownRef, view, setView, zoom, panByPixels, worldPerPixel, toWorld } = useViewport(plot)
   const panRef = useRef(null)
   const [layers, setLayers] = useState({ rooms: true, furniture: true, dimensions: true, doors: true, windows: true, site: true })
   const [hover, setHover] = useState(null)
@@ -36,6 +42,7 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
   // Walls drawn to scale with their openings cut out; plain lines if the engine sent none.
   const outlines = candidate.wall_outlines?.length > 0
   const buildable = result.buildable_area?.boundary
+  const site = useMemo(() => siteShapes(plot, candidate), [plot, candidate])
 
   const setRef = (node) => {
     ownRef.current = node
@@ -49,8 +56,8 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
     <div className="space-y-2">
       <div className="no-print flex flex-wrap items-center gap-2">
         {LAYERS.map(([key, label]) => (
-          <label key={key} className="flex cursor-pointer items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 text-xs text-gray-300">
-            <input type="checkbox" className="accent-indigo-500" checked={layers[key]} onChange={() => toggle(key)} />
+          <label key={key} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-ash-200 bg-ash-50 px-2 py-1 text-xs text-ash-700 hover:bg-ash-100">
+            <input type="checkbox" className="accent-clay-600" checked={layers[key]} onChange={() => toggle(key)} />
             {label}
           </label>
         ))}
@@ -67,7 +74,7 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         role="img"
         aria-label={`Floor plan with ${candidate.rooms.length} rooms`}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-        className="print-area h-[34rem] w-full touch-none select-none rounded-xl border border-white/10 bg-[#0e121b]"
+        className="print-area h-[24rem] w-full touch-none select-none rounded-xl border border-ash-200 bg-white sm:h-[34rem]"
         fontFamily="Inter, system-ui, sans-serif"
         onPointerDown={(e) => {
           panRef.current = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY }
@@ -91,21 +98,28 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
       >
         {layers.site && (
           <g>
-            <polygon points={ring(plot)} fill="#131a2a" stroke="#64748b" strokeWidth={px * 1.5} />
+            <polygon points={ring(plot)} fill={DRAWING.garden} stroke={DRAWING.plotLine} strokeWidth={px * 1.5} />
+            <g fill={DRAWING.paving} stroke={DRAWING.pavingLine} strokeWidth={px} strokeLinejoin="round">
+              {site.driveways.map((d, i) => <polygon key={`drive-${i}`} data-site="driveway" points={ring(d)}><title>Driveway</title></polygon>)}
+              {site.paths.map((d, i) => <polygon key={`path-${i}`} data-site="path" points={ring(d)}><title>Path to the entrance</title></polygon>)}
+            </g>
             {buildable && (
-              <polygon points={ring(buildable)} fill="none" stroke="#475569" strokeWidth={px * 1.2} strokeDasharray={`${px * 6} ${px * 4}`} />
+              <polygon points={ring(buildable)} fill="none" stroke={DRAWING.setback} strokeWidth={px * 1.2} strokeDasharray={`${px * 6} ${px * 4}`} />
             )}
+            {site.gardens.map((g) => (
+              <text key={`${g.x},${g.y}`} x={g.x} y={-g.y + 0.15} fontSize={Math.min(0.6, g.radius / 3)} textAnchor="middle" fontStyle="italic" fill={DRAWING.gardenText} pointerEvents="none">Garden</text>
+            ))}
           </g>
         )}
         {footprint && layers.site && (
-          <polygon points={ring(footprint)} fill="none" stroke="#e5e7eb" strokeWidth={px} opacity="0.4" />
+          <polygon points={ring(footprint)} fill="none" stroke={DRAWING.wallInner} strokeWidth={px} opacity="0.4" />
         )}
 
         {layers.rooms && (
           <g>
             {candidate.rooms.map((r) => (
               <polygon
-                key={r.id} points={ring(r.polygon)} fill={ZONE_COLORS[zoneOf(r)]} fillOpacity={hover === r.id ? 0.5 : 0.28} stroke="none"
+                key={r.id} points={ring(r.polygon)} fill={ZONE_COLORS[zoneOf(r)]} fillOpacity={hover === r.id ? 0.9 : 0.55} stroke="none"
                 onPointerEnter={() => setHover(r.id)} onPointerLeave={() => setHover(null)}
               >
                 <title>{`${labels[r.id]} · ${area(r.area_sqm)}`}</title>
@@ -115,7 +129,7 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         )}
 
         {layers.furniture && (
-          <g fill="none" stroke="#94a3b8" strokeWidth={Math.max(0.015, px * 0.8)} strokeLinejoin="round">
+          <g fill="none" stroke={DRAWING.furniture} strokeWidth={Math.max(0.015, px * 0.8)} strokeLinejoin="round">
             {candidate.furniture?.map((f) => (
               <g key={f.id} data-furniture={f.type}>
                 <title>{furnitureTitle(f)}</title>
@@ -128,34 +142,38 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         {edit && (
           <g data-export-hide className="no-print" pointerEvents="none">
             {candidate.rooms.filter((r) => edit.selected.includes(r.id)).map((r) => (
-              <polygon key={r.id} points={ring(r.polygon)} fill="#a78bfa" fillOpacity="0.25" stroke="#c4b5fd" strokeWidth={px * 3} />
+              <polygon key={r.id} points={ring(r.polygon)} fill={DRAWING.accent} fillOpacity="0.25" stroke={DRAWING.accent} strokeWidth={px * 3} />
             ))}
           </g>
         )}
 
         {layers.rooms && (
-          <g pointerEvents="none" stroke="#0e121b" strokeOpacity="0.75" paintOrder="stroke" strokeLinejoin="round">
+          <g pointerEvents="none" stroke={DRAWING.halo} strokeOpacity="0.8" paintOrder="stroke" strokeLinejoin="round">
             {candidate.rooms.map((r) => {
               const b = bounds(r.polygon)
               const c = r.centroid ?? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }
               const fs = Math.min(0.55, Math.max(0.22, Math.min(b.width, b.height) / 7))
+              // The label goes where all its lines stay inside the room.
+              const span = clearSpan(r.polygon, [c.y + fs, c.y + fs * 0.2, c.y - fs]) ?? { min: b.minX, max: b.maxX }
+              const x = (span.min + span.max) / 2
+              const room = span.max - span.min - 0.2
               const locked = edit?.locked.includes(r.id)
-              const fits = (text, size) => text.length * size * 0.56 <= b.width - 0.2
+              const fits = (text, size) => text.length * size * 0.56 <= room
               const areaText = area(r.area_sqm)
               const dimText = ` · ${fmtNumber(b.width, 1)}×${fmtNumber(b.height, 1)} m`
               const showDims = layers.dimensions && b.width > 0 && fits(areaText + dimText, fs * 0.82)
-              const areaSize = fits(areaText + (showDims ? dimText : ''), fs * 0.82) ? fs * 0.82 : fs * 0.82 * Math.max(0.5, (b.width - 0.2) / ((areaText.length) * fs * 0.82 * 0.56))
-              const nameSize = fits(labels[r.id], fs) ? fs : fs * Math.max(0.5, (b.width - 0.2) / (labels[r.id].length * fs * 0.56))
+              const areaSize = fits(areaText + (showDims ? dimText : ''), fs * 0.82) ? fs * 0.82 : fs * 0.82 * Math.max(0.5, room / ((areaText.length) * fs * 0.82 * 0.56))
+              const nameSize = fits(labels[r.id], fs) ? fs : fs * Math.max(0.5, room / (labels[r.id].length * fs * 0.56))
               return (
-                <g key={r.id} strokeWidth={fs * 0.28}>
-                  <text x={c.x} y={-c.y - fs * 0.2} fontSize={nameSize} fontWeight="600" textAnchor="middle" fill="#f1f5f9">
+                <g key={r.id}>
+                  <text x={x} y={-c.y - fs * 0.2} fontSize={nameSize} strokeWidth={nameSize * 0.22} fontWeight="600" textAnchor="middle" fill={DRAWING.text}>
                     {labels[r.id]}
                   </text>
-                  <text x={c.x} y={-c.y + fs * 1.0} fontSize={areaSize} textAnchor="middle" fill="#cbd5e1">
+                  <text x={x} y={-c.y + fs * 1.0} fontSize={areaSize} strokeWidth={areaSize * 0.22} textAnchor="middle" fill={DRAWING.textMuted}>
                     {areaText}
                     {showDims ? dimText : ''}
                   </text>
-                  {locked && <text data-export-hide className="no-print" x={c.x} y={-c.y - fs * 1.3} fontSize={fs} textAnchor="middle">🔒</text>}
+                  {locked && <text data-export-hide className="no-print" x={x} y={-c.y - fs * 1.3} fontSize={fs} textAnchor="middle">🔒</text>}
                 </g>
               )
             })}
@@ -164,12 +182,12 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
 
         <g>
           {outlines ? candidate.wall_outlines.map((w, i) => (
-            <path key={i} data-wall={w.type} fillRule="evenodd" d={[w.boundary, ...w.holes].map(closedPath).join('')} fill={w.type === 'exterior' ? '#f1f5f9' : '#94a3b8'} />
+            <path key={i} data-wall={w.type} fillRule="evenodd" d={[w.boundary, ...w.holes].map(closedPath).join('')} fill={w.type === 'exterior' ? DRAWING.wallOuter : DRAWING.wallInner} />
           )) : candidate.walls.map((w) => (
             <line
               key={w.id}
               x1={w.start.x} y1={-w.start.y} x2={w.end.x} y2={-w.end.y}
-              stroke={w.type === 'exterior' ? '#f1f5f9' : '#94a3b8'}
+              stroke={w.type === 'exterior' ? DRAWING.wallOuter : DRAWING.wallInner}
               strokeWidth={Math.max(w.thickness ?? 0.15, px * 1.5)}
               strokeLinecap="square"
             />
@@ -177,21 +195,21 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         </g>
 
         {layers.doors && candidate.doors.map((d) => (
-          <Opening key={d.id} item={d} wall={wallById[d.wall_id]} cut={!outlines} px={px} colour="#fbbf24" shapes={doorShapes(d, wallById[d.wall_id], roomById)} />
+          <Opening key={d.id} item={d} wall={wallById[d.wall_id]} cut={!outlines} px={px} colour={DRAWING.door} shapes={doorShapes(d, wallById[d.wall_id], roomById)} />
         ))}
         {layers.windows && candidate.windows.map((w) => (
-          <Opening key={w.id} item={w} wall={wallById[w.wall_id]} cut={!outlines} px={px} colour="#38bdf8" shapes={windowShapes(w, wallById[w.wall_id])} />
+          <Opening key={w.id} item={w} wall={wallById[w.wall_id]} cut={!outlines} px={px} colour={DRAWING.window} shapes={windowShapes(w, wallById[w.wall_id])} />
         ))}
 
         {candidate.entrances.map((e) => (
           <g key={e.id}>
-            <circle cx={e.position.x} cy={-e.position.y} r={Math.max(0.35, px * 7)} fill="#10b981" stroke="#d1fae5" strokeWidth={px * 1.5} />
-            <text x={e.position.x} y={-e.position.y - 0.6} fontSize={0.42} textAnchor="middle" fontWeight="700" fill="#6ee7b7">ENTRANCE</text>
+            <circle cx={e.position.x} cy={-e.position.y} r={Math.max(0.35, px * 7)} fill={DRAWING.entrance} stroke={DRAWING.paper} strokeWidth={px * 1.5} />
+            <text x={e.position.x} y={-e.position.y - 0.6} fontSize={0.42} textAnchor="middle" fontWeight="700" fill={DRAWING.entrance} stroke={DRAWING.halo} strokeWidth={0.1} paintOrder="stroke">ENTRANCE</text>
           </g>
         ))}
 
         {candidate.parking.map((p) => (
-          <polygon key={p.id} points={ring(p.polygon)} fill="none" stroke="#94a3b8" strokeWidth={px * 1.5} strokeDasharray={`${px * 5} ${px * 3}`} />
+          <polygon key={p.id} points={ring(p.polygon)} fill="none" stroke={DRAWING.furniture} strokeWidth={px * 1.5} strokeDasharray={`${px * 5} ${px * 3}`} />
         ))}
 
         {edit && (
@@ -230,7 +248,7 @@ function Opening({ item, wall, cut, px, colour, shapes }) {
   const c = item.position
   return (
     <g fill="none" stroke={colour} strokeWidth={px * 1.5}>
-      {cut && <line x1={c.x - dx} y1={-(c.y - dy)} x2={c.x + dx} y2={-(c.y + dy)} stroke="#0e121b" strokeWidth={(wall.thickness ?? 0.15) + px * 2} />}
+      {cut && <line x1={c.x - dx} y1={-(c.y - dy)} x2={c.x + dx} y2={-(c.y + dy)} stroke={DRAWING.paper} strokeWidth={(wall.thickness ?? 0.15) + px * 2} />}
       {shapes.map((s, i) => <Shape key={i} shape={s} />)}
     </g>
   )
@@ -238,17 +256,19 @@ function Opening({ item, wall, cut, px, colour, shapes }) {
 
 function Legend() {
   return (
-    <ul className="no-print flex flex-wrap gap-3 text-xs text-gray-400" aria-label="Legend">
-      {Object.entries(ZONE_COLORS).filter(([z]) => z !== 'circulation').map(([zone, color]) => (
+    <ul className="no-print flex flex-wrap gap-3 text-xs text-ash-600" aria-label="Legend">
+      {Object.entries(ZONE_COLORS).map(([zone, color]) => (
         <li key={zone} className="flex items-center gap-1.5">
-          <span className="inline-block h-3 w-3 rounded-sm" style={{ background: color, opacity: 0.6 }} />
-          {zone[0].toUpperCase() + zone.slice(1)}
+          <span className="inline-block h-3 w-3 rounded-sm" style={{ background: color, opacity: 0.8 }} />
+          {ZONE_NAMES[zone]}
         </li>
       ))}
-      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 bg-slate-100" />Outer wall</li>
-      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 bg-slate-400" />Inner wall</li>
-      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 bg-sky-400" />Window</li>
-      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 bg-amber-400" />Door</li>
+      <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: DRAWING.garden, outline: `1px solid ${DRAWING.setback}` }} />Garden</li>
+      <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: DRAWING.paving, outline: `1px solid ${DRAWING.pavingLine}` }} />Driveway & path</li>
+      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: DRAWING.wallOuter }} />Outer wall</li>
+      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: DRAWING.wallInner }} />Inner wall</li>
+      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: DRAWING.window }} />Window</li>
+      <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: DRAWING.door }} />Door</li>
     </ul>
   )
 }

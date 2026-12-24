@@ -8,6 +8,7 @@ import {
   snap,
 } from '../lib/geometry.js'
 import { LIMITS } from '../lib/limits.js'
+import { DRAWING } from '../lib/theme.js'
 import { fmtNumber, sqmToSqft } from '../lib/units.js'
 import { Button } from './ui.jsx'
 import { useViewport } from './useViewport.js'
@@ -21,7 +22,9 @@ const SNAP_OPTIONS = [
 
 const clampCoord = (v) => Math.max(-LIMITS.MAX_COORDINATE_M, Math.min(LIMITS.MAX_COORDINATE_M, v))
 
-function gridLines(view, step) {
+/** Grid for the view and one view around it: the drawing is seldom as wide or as tall as the canvas. */
+function gridLines(shown, step) {
+  const view = { x: shown.x - shown.w, y: shown.y - shown.h, w: shown.w * 3, h: shown.h * 3 }
   const lines = []
   const x0 = Math.floor(view.x / step) * step
   const x1 = view.x + view.w
@@ -171,10 +174,10 @@ export default function PlotEditor({ plot, dispatch, issues = [] }) {
         <Button size="sm" variant="ghost" onClick={refit}>Fit</Button>
         <Button size="sm" variant="ghost" aria-label="Zoom in" onClick={() => zoom(1 / 1.3)}>＋</Button>
         <Button size="sm" variant="ghost" aria-label="Zoom out" onClick={() => zoom(1.3)}>－</Button>
-        <label className="ml-auto flex items-center gap-2 text-xs text-gray-400">
+        <label className="ml-auto flex items-center gap-2 text-xs text-ash-600">
           Snap
           <select
-            className="rounded-md border border-white/10 bg-[#11151f] px-2 py-1 text-xs text-gray-100"
+            className="rounded-lg border border-ash-500 bg-white px-2 py-1.5 text-xs text-ash-900"
             value={snapStep}
             onChange={(e) => setSnapStep(Number(e.target.value))}
           >
@@ -190,7 +193,7 @@ export default function PlotEditor({ plot, dispatch, issues = [] }) {
         role="application"
         aria-label="Plot editor. Drag corners to reshape the plot. Use arrow keys on a focused corner to nudge it."
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-        className="h-[26rem] w-full touch-none select-none rounded-xl border border-white/10 bg-[#0e121b]"
+        className="h-[26rem] w-full touch-none select-none rounded-xl border border-ash-200 bg-white"
         style={{ cursor: mode === 'draw' ? 'crosshair' : 'default' }}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
@@ -200,12 +203,12 @@ export default function PlotEditor({ plot, dispatch, issues = [] }) {
 
         <g pointerEvents="none">
           {gridLines(view, gridStep).map((l) => (
-            <line key={l.key} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.major ? '#2a3350' : '#1a2036'} strokeWidth={px} />
+            <line key={l.key} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={l.major ? DRAWING.gridMajor : DRAWING.grid} strokeWidth={px} />
           ))}
         </g>
 
         {points.length >= 2 && (
-          <path d={path} fill={points.length >= 3 ? 'rgba(99,102,241,0.14)' : 'none'} stroke="#818cf8" strokeWidth={px * 2} strokeLinejoin="round" pointerEvents="none" />
+          <path d={path} fill={points.length >= 3 ? 'rgba(171,96,84,0.12)' : 'none'} stroke={DRAWING.accent} strokeWidth={px * 2} strokeLinejoin="round" pointerEvents="none" />
         )}
 
         {points.map((a, i) => {
@@ -218,9 +221,9 @@ export default function PlotEditor({ plot, dispatch, issues = [] }) {
           return (
             <g key={`edge${i}`}>
               {(bad || road) && (
-                <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke={bad ? '#f87171' : '#34d399'} strokeWidth={px * (bad ? 3 : 4)} pointerEvents="none" />
+                <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke={bad ? DRAWING.problem : DRAWING.road} strokeWidth={px * (bad ? 3 : 6)} pointerEvents="none" />
               )}
-              <text x={m.x} y={-m.y - fontSize * 0.5} fontSize={fontSize} textAnchor="middle" fill="#9ca3af" pointerEvents="none">
+              <text x={m.x} y={-m.y - fontSize * 0.5} fontSize={fontSize} textAnchor="middle" fill={DRAWING.textMuted} stroke={DRAWING.halo} strokeWidth={px * 4} paintOrder="stroke" pointerEvents="none">
                 {fmtNumber(len, 2)} m
               </text>
               {mode === 'edit' && points.length < LIMITS.MAX_PLOT_VERTICES && (
@@ -228,8 +231,8 @@ export default function PlotEditor({ plot, dispatch, issues = [] }) {
                   cx={m.x}
                   cy={-m.y}
                   r={handleR * 0.6}
-                  fill="#0e121b"
-                  stroke="#818cf8"
+                  fill={DRAWING.paper}
+                  stroke={DRAWING.accent}
                   strokeWidth={px}
                   opacity="0.8"
                   onPointerDown={(e) => startMidpointDrag(e, i)}
@@ -245,7 +248,7 @@ export default function PlotEditor({ plot, dispatch, issues = [] }) {
         {points.map((p, i) => (
           <g key={`v${i}`}>
             {selected === i && (
-              <circle cx={p.x} cy={-p.y} r={handleR * 1.8} fill="none" stroke="#a5b4fc" strokeWidth={px * 1.5} opacity="0.7" pointerEvents="none" />
+              <circle cx={p.x} cy={-p.y} r={handleR * 1.8} fill="none" stroke={DRAWING.accent} strokeWidth={px * 1.5} opacity="0.7" pointerEvents="none" />
             )}
             <circle
               cx={p.x}
@@ -254,39 +257,45 @@ export default function PlotEditor({ plot, dispatch, issues = [] }) {
               tabIndex={0}
               role="button"
               aria-label={`Corner ${i + 1} at ${fmtNumber(p.x, 2)}, ${fmtNumber(p.y, 2)} metres`}
-              fill={selected === i ? '#a5b4fc' : '#6366f1'}
-              stroke="#e0e7ff"
+              fill={selected === i ? DRAWING.accentStrong : DRAWING.accent}
+              stroke={DRAWING.paper}
               strokeWidth={px * 1.5}
               style={{ cursor: mode === 'edit' ? 'grab' : 'crosshair', outline: 'none' }}
               onPointerDown={(e) => startVertexDrag(e, i)}
               onFocus={() => setSelected(i)}
               onKeyDown={(e) => onVertexKey(e, i)}
             />
-            <text x={p.x + handleR * 1.4} y={-p.y - handleR * 1.4} fontSize={fontSize} fill="#c7d2fe" pointerEvents="none">
+            <text x={p.x + handleR * 1.4} y={-p.y - handleR * 1.4} fontSize={fontSize} fill={DRAWING.text} fontWeight="600" pointerEvents="none">
               {i + 1}
             </text>
           </g>
         ))}
 
         {points.length >= 3 && (
-          <text x={view.x + px * 10} y={view.y + view.h - px * 10} fontSize={fontSize * 1.1} fill="#a5b4fc" pointerEvents="none">
-            {fmtNumber(area, 1)} m² ({fmtNumber(sqmToSqft(area), 0)} sq ft) · green = road side
+          <text x={view.x + px * 10} y={view.y + view.h - px * 10} fontSize={fontSize * 1.2} fontWeight="600" fill={DRAWING.textMuted} pointerEvents="none">
+            {fmtNumber(sqmToSqft(area), 0)} sq ft ({fmtNumber(area, 1)} m²)
           </text>
         )}
         {mode === 'draw' && (
-          <text x={view.x + px * 10} y={view.y + fontSize * 2} fontSize={fontSize * 1.1} fill="#fbbf24" pointerEvents="none">
+          <text x={view.x + px * 10} y={view.y + fontSize * 2} fontSize={fontSize * 1.1} fill={DRAWING.accentStrong} fontWeight="600" pointerEvents="none">
             Click to place corners. Click the first corner (or “Finish drawing”) to close.
           </text>
         )}
       </svg>
 
       {issues.length > 0 && (
-        <ul className="space-y-1 text-xs">
+        <ul className="space-y-1 text-sm">
           {issues.map((i) => (
-            <li key={i.code} className="text-red-300">• {i.message}</li>
+            <li key={i.code} className="text-red-700">• {i.message}</li>
           ))}
         </ul>
       )}
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ash-600">
+        <li><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-clay-500 align-middle" aria-hidden="true" />Drag a corner to move it</li>
+        <li><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full border border-clay-500 bg-white align-middle" aria-hidden="true" />Drag a small dot to add a corner</li>
+        <li><kbd className="rounded border border-ash-300 bg-ash-50 px-1">Delete</kbd> removes the selected corner</li>
+        <li><span className="mr-1 inline-block h-1 w-5 rounded bg-sand-600 align-middle" aria-hidden="true" />Road side</li>
+      </ul>
       <p className="sr-only" aria-live="polite">{`${points.length} corners, ${fmtNumber(area, 1)} square metres`}</p>
     </div>
   )

@@ -1,14 +1,19 @@
 import { describeError } from '../lib/messages.js'
 import { Alert, Button } from './ui.jsx'
 
-export default function ErrorPanel({ error, onRetry }) {
+export default function ErrorPanel({ error, onRetry, onChangeInputs }) {
   if (!error) return null
   const info = describeError(error)
   return (
     <Alert
       tone="bad"
       title={info.title}
-      actions={onRetry && <Button size="sm" onClick={onRetry}>Try again</Button>}
+      actions={(onRetry || onChangeInputs) && (
+        <>
+          {onRetry && <Button size="sm" onClick={onRetry}>Try again</Button>}
+          {onChangeInputs && error.code === 'LAYOUT_INFEASIBLE' && <Button size="sm" onClick={onChangeInputs}>Change the rooms</Button>}
+        </>
+      )}
     >
       <p>{info.body}</p>
       {Array.isArray(info.fieldErrors) && info.fieldErrors.length > 0 && (

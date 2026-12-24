@@ -117,8 +117,8 @@ export default function EstimatePanel({ candidate, quick = null }) {
             </Card>
             <Card title="Bill of quantities">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-gray-300">
-                  <thead className="text-gray-500">
+                <table className="w-full text-left text-sm text-ash-700">
+                  <thead className="text-xs text-ash-600">
                     <tr>
                       <th className="py-1 pr-3 font-medium">Material</th>
                       <th className="pr-3 text-right font-medium">Quantity</th>
@@ -129,8 +129,8 @@ export default function EstimatePanel({ candidate, quick = null }) {
                   </thead>
                   <tbody>
                     {(data.boq?.materials ?? []).map((row) => (
-                      <tr key={row.material} className="border-t border-white/5">
-                        <td className="py-1 pr-3 text-gray-100">{row.material.replace(/_/g, ' ')}</td>
+                      <tr key={row.material} className="border-t border-ash-100">
+                        <td className="py-1.5 pr-3 capitalize text-ash-900">{row.material.replace(/_/g, ' ')}</td>
                         <td className="pr-3 text-right tabular-nums">{fmtNumber(row.quantity, 1)}</td>
                         <td className="pr-3">{row.unit}</td>
                         <td className="pr-3 text-right tabular-nums">{fmtCurrency(row.rate)}</td>

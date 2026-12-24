@@ -1,13 +1,5 @@
 import { ROOM_LABELS } from './limits.js'
 
-export const ZONE_COLORS = {
-  public: '#fbbf24',
-  private: '#818cf8',
-  service: '#34d399',
-  parking: '#94a3b8',
-  circulation: '#cbd5e1',
-}
-
 const TYPE_ZONE = {
   living: 'public', dining: 'public', foyer: 'public', verandah: 'public',
   bedroom: 'private', master_bedroom: 'private', study: 'private', pooja: 'private',
@@ -15,7 +7,12 @@ const TYPE_ZONE = {
   parking: 'parking', passage: 'circulation', corridor: 'circulation', staircase: 'circulation',
 }
 
-export const zoneOf = (room) => room.zone ?? TYPE_ZONE[room.type] ?? 'service'
+/** Passages and stairs are circulation whatever zone they were planned in, so that they stand apart from the rooms. */
+export const zoneOf = (room) => (
+  TYPE_ZONE[room.type] === 'circulation' ? 'circulation' : room.zone ?? TYPE_ZONE[room.type] ?? 'service'
+)
+
+const VARIANT_LABELS = { two_wheeler: 'Two-wheeler parking', living_dining: 'Living + dining' }
 
 /**
  * Label per room id. Rooms of one kind are numbered by their id, not by their
@@ -29,7 +26,7 @@ export function roomLabels(rooms) {
   const byId = [...rooms].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
   for (const r of byId) {
     seen[r.type] = (seen[r.type] ?? 0) + 1
-    const base = ROOM_LABELS[r.type] ?? r.type.replace(/_/g, ' ')
+    const base = VARIANT_LABELS[r.variant] ?? ROOM_LABELS[r.type] ?? r.type.replace(/_/g, ' ')
     out[r.id] = counts[r.type] > 1 ? `${base} ${seen[r.type]}` : base
   }
   return out
@@ -46,13 +43,26 @@ const EDITED = {
   check: 'Your saved plan', move_wall: 'Edited · wall moved', swap_rooms: 'Edited · rooms swapped', replan: 'Edited · rearranged',
 }
 
+// The planner's arrangements in plain words; the first matching prefix counts.
+const ARRANGEMENTS = [
+  ['rows_hub', 'kitchen and dining side by side with the living room'],
+  ['rows_living_hub', 'kitchen and dining side by side with the living room'],
+  ['rows', 'living in front, bedrooms behind'],
+  ['cols', 'living on one side, bedrooms on the other'],
+  ['spine', 'bedrooms on both sides of a hall'],
+  ['deep', 'long house, living in front'],
+  ['strip', 'rooms along a side passage'],
+]
+
 /** Short description of an option: does the house follow the plot, and how are the rooms arranged? */
 export function layoutKind(candidate) {
   if (candidate.strategy === 'edited') return EDITED[candidate.variation] ?? 'Edited plan'
-  const name = String(candidate.variation ?? '').replace(/^fill_/, '')
-  const arrangement = name.replace(/_mirror$/, ' (mirrored)').replace(/_/g, ' ')
-  const shape = candidate.strategy === 'plot_bsp' ? 'Follows the plot shape' : 'Rectangular house'
-  return arrangement ? `${shape} · ${arrangement}` : shape
+  const name = String(candidate.variation ?? '').replace(/^(fill|free)_/, '')
+  // free_rows_3: the third plan of that kind; the number says nothing to people
+  const [, family, mirrored, rearranged] = /^(.*?)(?:_\d+)?(_mirror)?(_alt\d+)?$/.exec(name)
+  const arrangement = ARRANGEMENTS.find(([prefix]) => family.startsWith(prefix))?.[1]
+  const shape = candidate.strategy === 'plot_bsp' ? 'Follows your plot’s shape' : 'Rectangular house'
+  return [shape, arrangement, mirrored && 'mirrored', rearranged && 'rooms rearranged'].filter(Boolean).join(' · ')
 }
 
 /** Rooms nobody asked for: the engine makes them from corners that are too odd to live in. */
@@ -67,6 +77,22 @@ export function addedSpacesNote(candidate) {
     return n > 1 ? `${label} ×${n}` : label
   })
   return parts.length ? `Added to use odd corners and leftover space: ${parts.join(', ')}.` : ''
+}
+
+const MIN_SPARE_LAND_M2 = 25
+// What an option does without, or gives only in part.
+const LEFT_OUT = ['OPTIONAL_ROOM_OMITTED', 'STAIRCASE_OMITTED', 'TWO_WHEELER_PARKING', 'LIVING_DINING_COMBINED']
+
+/** Requested rooms this option does without, unless the message above all options says so already. */
+export function leftOutWarnings(candidate, shown) {
+  const known = new Set((shown ?? []).map((w) => w?.code))
+  return (candidate.validation?.warnings ?? []).filter((w) => LEFT_OUT.includes(w?.code) && !known.has(w.code))
+}
+
+/** Much land stays open although every room is there: the user can have more. */
+export function hasSpareLand(candidate) {
+  const { open_land_area_sqm: open, site_buildable_area_sqm: land } = candidate.measurements ?? {}
+  return open >= MIN_SPARE_LAND_M2 && open >= 0.2 * land && leftOutWarnings(candidate).length === 0
 }
 
 const ZONE_NAMES = {

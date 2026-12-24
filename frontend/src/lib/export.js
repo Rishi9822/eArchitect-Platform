@@ -1,4 +1,5 @@
 import { planToDxf } from './dxf.js'
+import { DRAWING } from './theme.js'
 
 const XMLNS = 'http://www.w3.org/2000/svg'
 
@@ -17,7 +18,7 @@ export const safeFilename = (name, ext) =>
   `${(name || 'layout').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 60) || 'layout'}.${ext}`
 
 /** Standalone SVG text of the viewer, with a solid background. */
-export function serializeSvg(svg, { background = '#0e121b', scale = 1 } = {}) {
+export function serializeSvg(svg, { background = DRAWING.paper, scale = 1 } = {}) {
   const clone = svg.cloneNode(true)
   clone.setAttribute('xmlns', XMLNS)
   const [x, y, w, h] = clone.getAttribute('viewBox').split(/\s+/).map(Number)

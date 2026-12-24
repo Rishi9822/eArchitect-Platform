@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addedSpacesNote, adjacencyChecks, layoutKind, roomLabels, vastuChecks, withRoomNames } from './layoutDisplay.js'
+import { addedSpacesNote, adjacencyChecks, hasSpareLand, layoutKind, leftOutWarnings, roomLabels, vastuChecks, withRoomNames, zoneOf } from './layoutDisplay.js'
 
 const item = (pair, kind, satisfied, fraction = satisfied ? 1 : 0) => ({ pair, kind, satisfied, fraction, weight: 1 })
 
@@ -44,11 +44,36 @@ describe('adjacencyChecks', () => {
   })
 })
 
+describe('leftOutWarnings / hasSpareLand', () => {
+  const parking = { code: 'OPTIONAL_ROOM_OMITTED', details: { room_id: 'parking_0' } }
+  const plan = (open, land, warnings = []) => ({ measurements: { open_land_area_sqm: open, site_buildable_area_sqm: land }, validation: { warnings } })
+
+  it('reports rooms this option does without, once', () => {
+    const stair = { code: 'STAIRCASE_OMITTED' }
+    const c = plan(0, 100, [parking, stair, { code: 'SOMETHING_ELSE' }])
+    expect(leftOutWarnings(c, [])).toEqual([parking, stair])
+    expect(leftOutWarnings(c, [stair])).toEqual([parking])
+    expect(leftOutWarnings({}, undefined)).toEqual([])
+  })
+
+  it('offers more rooms only when much land is left and nothing was left out', () => {
+    expect(hasSpareLand(plan(60, 200))).toBe(true)
+    expect(hasSpareLand(plan(30, 200))).toBe(false)
+    expect(hasSpareLand(plan(12, 40))).toBe(false)
+    expect(hasSpareLand(plan(60, 200, [parking]))).toBe(false)
+    expect(hasSpareLand({})).toBe(false)
+  })
+})
+
 describe('layoutKind / addedSpacesNote', () => {
   it('says whether the house follows the plot', () => {
-    expect(layoutKind({ strategy: 'plot_bsp', variation: 'fill_rows_hub_mirror' })).toBe('Follows the plot shape · rows hub (mirrored)')
-    expect(layoutKind({ strategy: 'architect', variation: 'cols' })).toBe('Rectangular house · cols')
-    expect(layoutKind({ strategy: 'plot_bsp' })).toBe('Follows the plot shape')
+    expect(layoutKind({ strategy: 'plot_bsp', variation: 'fill_rows_hub_mirror' })).toBe('Follows your plot’s shape · kitchen and dining side by side with the living room · mirrored')
+    expect(layoutKind({ strategy: 'architect', variation: 'cols' })).toBe('Rectangular house · living on one side, bedrooms on the other')
+    expect(layoutKind({ strategy: 'plot_bsp' })).toBe('Follows your plot’s shape')
+    expect(layoutKind({ strategy: 'plot_bsp', variation: 'fill_spine_hub_mirror_alt2' })).toBe('Follows your plot’s shape · bedrooms on both sides of a hall · mirrored · rooms rearranged')
+    expect(layoutKind({ strategy: 'plot_bsp', variation: 'fill_something_new' })).toBe('Follows your plot’s shape')
+    expect(layoutKind({ strategy: 'plot_bsp', variation: 'free_rows_3' })).toBe('Follows your plot’s shape · living in front, bedrooms behind')
+    expect(layoutKind({ strategy: 'plot_bsp', variation: 'free_spine_12_mirror_alt2' })).toBe('Follows your plot’s shape · bedrooms on both sides of a hall · mirrored · rooms rearranged')
   })
 
   it('names the side spaces the engine added', () => {
@@ -58,6 +83,15 @@ describe('layoutKind / addedSpacesNote', () => {
     expect(note).toMatch(/verandah|sit-out/)
     expect(note).not.toMatch(/living/)
     expect(addedSpacesNote({ rooms })).toBe('')
+  })
+})
+
+describe('zoneOf', () => {
+  it('keeps the zone of a room, but shows passages and stairs as circulation', () => {
+    expect(zoneOf({ type: 'study', zone: 'public' })).toBe('public')
+    expect(zoneOf({ type: 'kitchen' })).toBe('service')
+    expect(zoneOf({ type: 'corridor', zone: 'public' })).toBe('circulation')
+    expect(zoneOf({ type: 'staircase', zone: 'public' })).toBe('circulation')
   })
 })
 

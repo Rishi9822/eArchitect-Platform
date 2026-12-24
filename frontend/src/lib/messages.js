@@ -1,9 +1,22 @@
 // Human-readable text for engine warning/error codes.
+import { ROOM_LABELS } from './limits.js'
+
 const WARNINGS = {
-  OPTIONAL_ROOM_OMITTED: (w) => ({
-    title: 'Parking was left out',
-    body: 'No parking bay fits this plot shape together with the rest of the programme. The other rooms are unaffected.',
-    detail: w?.details,
+  OPTIONAL_ROOM_OMITTED: (w) => {
+    const type = w?.details?.room_type ?? String(w?.details?.room_id ?? 'parking').replace(/_\d+$/, '')
+    const name = ROOM_LABELS[type] ?? 'A room'
+    return {
+      title: `${name} was left out`,
+      body: `${name} does not fit on this plot together with the other rooms. Make a room smaller, remove one, or lower the setback to make space.`,
+    }
+  },
+  TWO_WHEELER_PARKING: () => ({
+    title: 'Parking for two-wheelers only',
+    body: 'A car does not fit on this plot together with these rooms, so a space for motorcycles and scooters is planned at the entrance. For a car, remove or shrink a room, lower the setback, or use a larger plot.',
+  }),
+  LIVING_DINING_COMBINED: () => ({
+    title: 'Living and dining are one room',
+    body: 'They were combined so that the rest of your request fits. Choose “Two separate rooms” to keep them apart.',
   }),
   STAIRCASE_OMITTED: () => ({
     title: 'No room for a staircase',

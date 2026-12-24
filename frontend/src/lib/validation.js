@@ -174,6 +174,7 @@ export function buildGenerateRequest(project) {
       staircase: project.preferences.staircase !== false,
       vastu: project.preferences.vastu === true,
       ...(project.preferences.spaciousness ? { spaciousness: project.preferences.spaciousness } : {}),
+      ...(project.preferences.living_dining ? { living_dining: project.preferences.living_dining } : {}),
     },
     candidate_count: project.candidateCount,
   }
