@@ -3,7 +3,7 @@ import { exportDxf, exportJson, exportPng, exportSvg } from '../lib/export.js'
 import { addedSpacesNote, adjacencyChecks, hasSpareLand, layoutKind, leftOutWarnings, roomLabels, withRoomNames, zoneOf } from '../lib/layoutDisplay.js'
 import { fmtNumber, fmtPercent, sqmToSqft } from '../lib/units.js'
 import EditPanel from './EditPanel.jsx'
-import LayoutViewer from './LayoutViewer.jsx'
+import PlanStage from './PlanStage.jsx'
 import PlanThumb from './PlanThumb.jsx'
 import VastuCard from './VastuCard.jsx'
 import WarningsList from './WarningsList.jsx'
@@ -36,7 +36,7 @@ const EXPORTS = [
   ['json', 'The plan as data'],
 ]
 
-export default function ResultsPanel({ result, selectedId, onSelect, projectName, onEstimate, editing = null }) {
+export default function ResultsPanel({ result, selectedId, onSelect, projectName, onEstimate, editing = null, fresh = false }) {
   const [units, setUnits] = useState('sqft')
   const [exporting, setExporting] = useState(null)
   const [exportError, setExportError] = useState(null)
@@ -137,7 +137,7 @@ export default function ResultsPanel({ result, selectedId, onSelect, projectName
             onDone={() => { setEditMode(false); setPicked([]) }}
           />
         )}
-        <LayoutViewer result={result} candidate={candidate} units={units} svgRef={svgRef} edit={edit} />
+        <PlanStage result={result} candidate={candidate} units={units} svgRef={svgRef} edit={edit} fresh={fresh} />
         <div className="no-print mt-4 flex flex-wrap items-center gap-1.5 border-t border-ash-100 pt-3" role="group" aria-label="Download this plan">
           <span className="mr-1 text-sm font-medium text-ash-800" aria-hidden="true">Download</span>
           {EXPORTS.map(([k, title]) => (

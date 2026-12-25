@@ -26,6 +26,45 @@ export const DRAWING = Object.freeze({
   problem: '#b91c1c',
 })
 
+// The 3D model. Floor finishes are tinted a little with the zone colour, so that a
+// room is recognisably the same one as on the drawing.
+export const SCENE = Object.freeze({
+  sky: '#ffffff',
+  bounce: '#c9bfae',
+  sun: '#fff1dc',
+  lawn: '#cfdcc4',
+  lawnDot: '#bccdb0',
+  kerb: '#5f6d62',
+  setback: '#77887b',
+  road: '#8b8f8c',
+  paving: '#ddd5b8',
+  wallSide: '#f6f2ed',
+  wallTop: '#574244',
+  edge: '#3a2c2e',
+  frame: '#74585b',
+  glass: '#8fc3d1',
+  door: '#a9805c',
+  frontDoor: '#894d43',
+  wood: '#d3b18a',
+  woodLine: '#b39069',
+  tile: '#e4e9e6',
+  tileLine: '#bfc9c2',
+  paver: '#bfc2be',
+  paverLine: '#9da19c',
+  stone: '#ded6c8',
+  stoneLine: '#c4baa8',
+  plain: '#e9e3e0',
+  timber: '#9c7250',
+  fabric: '#8f9f93',
+  linen: '#f3eee8',
+  white: '#fbfbfa',
+  metal: '#b6bcb8',
+  dark: '#2f3731',
+  car: '#ab6054',
+  windscreen: '#43565e',
+  highlight: '#ab6054',
+})
+
 export const ZONE_COLORS = Object.freeze({
   public: '#d7cc8e',
   private: '#bda8aa',

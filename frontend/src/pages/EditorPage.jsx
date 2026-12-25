@@ -5,10 +5,12 @@ import ErrorPanel from '../components/ErrorPanel.jsx'
 import PlotPanel from '../components/PlotPanel.jsx'
 import ProgrammePanel from '../components/ProgrammePanel.jsx'
 import ResultsPanel from '../components/ResultsPanel.jsx'
+import { loadScene } from '../components/scene/loadScene.js'
 import PlanThumb from '../components/PlanThumb.jsx'
 import StepNav from '../components/StepNav.jsx'
 import { compactPlan } from '../api/engine.js'
 import { Alert, Button, Card, Spinner } from '../components/ui.jsx'
+import { deviceQuality } from '../lib/scene/quality.js'
 import { fmtNumber, sqmToSqft } from '../lib/units.js'
 import { buildGenerateRequest, validateProject } from '../lib/validation.js'
 import { projectReducer } from '../state/projectReducer.js'
@@ -102,6 +104,8 @@ function Editor({ initial }) {
     }
     if (editing.anyEdited && !window.confirm('New layouts replace the plan you edited. Continue?')) return
     setStep('results')
+    // Fetch the 3D view while the engine plans; if that fails, the drawing is shown instead.
+    if (deviceQuality().tier !== 'none') loadScene().catch(() => {})
     const { plot, rooms, entrance, preferences, candidateCount } = project
     const made = await generation.run(project)
     if (made) {
@@ -186,6 +190,7 @@ function Editor({ initial }) {
               onSelect={setSelectedId}
               projectName={project.name}
               editing={editing}
+              fresh={generation.task === 'generate' && generation.status === 'success'}
               onEstimate={() => setStep('estimate')}
             />
           )}

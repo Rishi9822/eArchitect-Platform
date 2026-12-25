@@ -74,6 +74,38 @@ body {
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+/* The drawing stays in the page while another view covers it: exports read it and it prints. */
+.plan-covered {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* The 2D assembly animation. --from is the distance a piece travels (in drawing units),
+   --at when it sets off and --for how long it takes. The curve is EASE in lib/scene/timeline.js. */
+@keyframes assemble-in {
+  from { transform: translate(var(--from), 0); opacity: 0; }
+  20% { opacity: 1; }
+  to { transform: translate(0, 0); opacity: 1; }
+}
+@keyframes assemble-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes assemble-leave {
+  to { visibility: hidden; }
+}
+@keyframes assemble-outline {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+.assemble-in { animation: assemble-in var(--for) cubic-bezier(0.5, 0, 0.15, 1) var(--at) both; }
+.assemble-appear { animation: assemble-appear 0.3s linear var(--at) both; }
+.assemble-leave { animation: assemble-leave 1ms linear var(--at) forwards; }
+.assemble-outline { stroke-dasharray: 1; animation: assemble-outline var(--for) ease-in-out both; }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -92,6 +124,12 @@ body {
   }
   .no-print {
     display: none !important;
+  }
+  .plan-covered {
+    position: static;
+    height: auto;
+    overflow: visible;
+    visibility: visible;
   }
   .print-area {
     height: auto !important;
