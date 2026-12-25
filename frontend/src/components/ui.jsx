@@ -83,10 +83,10 @@ export function NumberInput({ value, onChange, min, max, step = 'any', ...props 
 }
 
 /** A checkbox drawn as a switch, with an optional explanation. */
-export function Switch({ label, hint, checked, onChange }) {
+export function Switch({ label, hint, checked, onChange, disabled = false }) {
   const hintId = useId()
   return (
-    <label className="flex cursor-pointer items-start justify-between gap-3">
+    <label className={cx('flex items-start justify-between gap-3', disabled ? 'cursor-default' : 'cursor-pointer')}>
       <span>
         <span className="block text-sm font-medium text-ash-800">{label}</span>
         {hint && <span id={hintId} className="block text-xs text-ash-600">{hint}</span>}
@@ -96,11 +96,12 @@ export function Switch({ label, hint, checked, onChange }) {
           type="checkbox"
           aria-label={label}
           aria-describedby={hint ? hintId : undefined}
-          className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+          className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+          disabled={disabled}
           checked={!!checked}
           onChange={(e) => onChange(e.target.checked)}
         />
-        <span aria-hidden="true" className="h-6 w-10 rounded-full bg-ash-500 transition-colors peer-checked:bg-clay-600 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-clay-500" />
+        <span aria-hidden="true" className="h-6 w-10 rounded-full bg-ash-500 transition-colors peer-checked:bg-clay-600 peer-disabled:opacity-60 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-clay-500" />
         <span aria-hidden="true" className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4" />
       </span>
     </label>

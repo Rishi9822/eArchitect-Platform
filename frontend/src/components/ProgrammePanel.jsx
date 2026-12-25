@@ -1,3 +1,4 @@
+import { FLOOR_NAMES, floorCount, floorOf } from '../lib/floors.js'
 import { LIMITS, ROOM_LABELS, ROOM_TYPES, ZONES, ENTRANCE_SIDES, entranceSideLabel } from '../lib/limits.js'
 import { PROGRAMME_PRESETS } from '../lib/presets.js'
 import { describeRooms, estimateFit, matchingPreset } from '../lib/summary.js'
@@ -22,6 +23,7 @@ export default function ProgrammePanel({ project, dispatch, validation, plotArea
   const requested = rooms.reduce((s, r) => s + (Number.isFinite(r.min_area) && Number.isFinite(r.count) ? r.min_area * r.count : 0), 0)
   const plotSqft = sqmToSqft(plotAreaSqm || 0)
   const preset = matchingPreset(rooms)
+  const floors = floorCount(preferences)
   const setPreference = (patch) => dispatch({ type: 'preferences/set', patch })
 
   const addExtra = (type) => {
@@ -42,12 +44,29 @@ export default function ProgrammePanel({ project, dispatch, validation, plotArea
               </Choice>
             ))}
           </div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="text-sm font-medium text-ash-800" id="floors-label">Floors</span>
+            <div className="inline-flex rounded-lg border border-ash-300 p-0.5 text-sm" role="group" aria-labelledby="floors-label">
+              {[[1, 'Ground floor only'], [2, 'Two floors']].map(([n, name]) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={floors === n}
+                  onClick={() => dispatch({ type: 'floors/set', value: n })}
+                  className={`cursor-pointer rounded-md px-3 py-1 font-medium focus-visible:outline-2 focus-visible:outline-clay-500 ${floors === n ? 'bg-plum-700 text-white' : 'text-ash-700 hover:bg-ash-100'}`}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            {floors === 2 && <span className="text-xs text-ash-600">Check the floor of each room below. The staircase is added for you.</span>}
+          </div>
         </Card>
 
         <Card title={`Rooms (${totalRooms} total)`} hint={describeRooms(rooms) || undefined}>
           <div className="space-y-2">
             {rooms.map((r, i) => (
-              <RoomRow key={r.key} index={i} room={r} dispatch={dispatch} />
+              <RoomRow key={r.key} index={i} room={r} floors={floors} dispatch={dispatch} />
             ))}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add a room">
@@ -93,7 +112,11 @@ export default function ProgrammePanel({ project, dispatch, validation, plotArea
                 </select>
               )}
             </Field>
-            <Switch label="Staircase to the roof" hint="Also for a ground-floor-only house, so the roof can be reached." checked={preferences.staircase !== false} onChange={(v) => setPreference({ staircase: v })} />
+            {floors === 2 ? (
+              <Switch label="Staircase" hint="It joins the two floors." checked disabled onChange={() => {}} />
+            ) : (
+              <Switch label="Staircase to the roof" hint="Also for a ground-floor-only house, so the roof can be reached." checked={preferences.staircase !== false} onChange={(v) => setPreference({ staircase: v })} />
+            )}
             <Switch label="Prefer Vastu directions" hint="Chooses between sound plans; it never breaks a planning rule." checked={preferences.vastu} onChange={(v) => setPreference({ vastu: v })} />
           </div>
         </Card>
@@ -165,14 +188,16 @@ function FitMeter({ project, requested, plotSqft }) {
   )
 }
 
-function RoomRow({ index, room, dispatch }) {
+function RoomRow({ index, room, floors, dispatch }) {
   const update = (patch) => dispatch({ type: 'rooms/update', key: room.key, patch })
   const name = `Row ${index + 1}`
   const small = `${INPUT} !px-2 !py-1.5`
   const count = Number.isFinite(room.count) ? room.count : 1
   return (
     <div className="rounded-xl border border-ash-200 bg-ash-50/60 p-2.5">
-      <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_8.5rem_auto]">
+      <div
+        className={`grid grid-cols-[8.5rem_minmax(0,1fr)] items-end gap-2 ${floors === 2 ? 'sm:grid-cols-[minmax(0,1fr)_7.5rem_8rem_8.5rem_auto]' : 'sm:grid-cols-[minmax(0,1fr)_8rem_8.5rem_auto]'}`}
+      >
         <div className="space-y-1 max-sm:col-span-2">
           <span className="block text-xs text-ash-600" aria-hidden="true">Room</span>
           <select aria-label={`${name} room type`} className={small} value={room.type} onChange={(e) => update({ type: e.target.value })}>
@@ -181,6 +206,20 @@ function RoomRow({ index, room, dispatch }) {
             ))}
           </select>
         </div>
+        {floors === 2 && (
+          <div className="space-y-1 max-sm:col-span-2">
+            <span className="block text-xs text-ash-600" aria-hidden="true">Floor</span>
+            <select
+              aria-label={`${name} floor`}
+              className={small}
+              value={floorOf(room)}
+              disabled={room.type === 'parking'}
+              onChange={(e) => update({ floor: Number(e.target.value) })}
+            >
+              {FLOOR_NAMES.map((label, i) => <option key={label} value={i}>{label}</option>)}
+            </select>
+          </div>
+        )}
         <div className="space-y-1">
           <span className="block text-xs text-ash-600" aria-hidden="true">How many</span>
           <div className="flex items-center gap-1">

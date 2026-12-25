@@ -19,6 +19,7 @@ const LAYERS = [
   ['A-GLAZ', 4, 'CONTINUOUS'],
   ['A-FURN', 9, 'CONTINUOUS'],
   ['A-FLOR-STRS', 6, 'CONTINUOUS'],
+  ['A-FLOR-TERR', 40, 'CONTINUOUS'], // open roof of the floor below
   ['A-AREA', -253, 'CONTINUOUS'], // room outlines on the wall axes, for area calculations
   ['A-AREA-IDEN', 3, 'CONTINUOUS'],
   ['A-ANNO-DIMS', 1, 'CONTINUOUS'],
@@ -46,8 +47,12 @@ const number = (v) => {
   return text === '-0' || text === '' ? '0' : text
 }
 
+const FLOOR_TITLES = ['GROUND FLOOR PLAN', 'FIRST FLOOR PLAN']
+const FLOOR_GAP_M = 4           // between the drawings of two floors
+
 class Writer {
   constructor() {
+    this.offset = 0             // metres to the east: the next floor is drawn beside the last
     this.lines = []
     this.min = { x: Infinity, y: Infinity }
     this.max = { x: -Infinity, y: -Infinity }
@@ -60,7 +65,7 @@ class Writer {
 
   /** Group codes 10/20 (11/21 ...) of a point given in metres. */
   point(p, code = 10) {
-    const x = p.x * MM
+    const x = (p.x + this.offset) * MM
     const y = p.y * MM
     this.min = { x: Math.min(this.min.x, x), y: Math.min(this.min.y, y) }
     this.max = { x: Math.max(this.max.x, x), y: Math.max(this.max.y, y) }
@@ -111,14 +116,21 @@ function edgeLength(w, layer, points, i, gap) {
   w.text(layer, { x: m.x + out.x * gap, y: m.y + out.y * gap }, String(Math.round(length * MM)), { angle: (angle + 360) % 360 })
 }
 
-function drawPlan(w, result, candidate, name) {
+function drawPlan(w, result, candidate, name, level = 0) {
   const plot = result.plot.boundary
   w.ring('C-PROP', plot)
   plot.forEach((_, i) => edgeLength(w, 'A-ANNO-DIMS', plot, i, 0.45))
   if (result.buildable_area?.boundary?.length >= 3) w.ring('C-PROP-STBK', result.buildable_area.boundary)
-  const site = siteShapes(plot, candidate)
-  for (const way of [...site.driveways, ...site.paths]) w.ring('L-SITE', way)
-  for (const g of site.gardens) w.text('L-SITE', g, 'GARDEN')
+  if (level === 0) {                                   // the ground is only there downstairs
+    const site = siteShapes(plot, candidate)
+    for (const way of [...site.driveways, ...site.paths]) w.ring('L-SITE', way)
+    for (const g of site.gardens) w.text('L-SITE', g, 'GARDEN')
+  }
+  for (const t of candidate.terraces ?? []) {
+    w.ring('A-FLOR-TERR', t.polygon)
+    const b = bounds(t.polygon)
+    if (Math.min(b.width, b.height) >= 1.4) w.text('A-FLOR-TERR', { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }, 'TERRACE')
+  }
 
   const labels = roomLabels(candidate.rooms)
   const rooms = Object.fromEntries(candidate.rooms.map((r) => [r.id, r]))
@@ -173,7 +185,7 @@ function drawPlan(w, result, candidate, name) {
   const bottom = Math.min(...plot.map((p) => p.y)) - 2
   const middle = (left + Math.max(...xs)) / 2
   w.text('A-ANNO-TEXT', { x: middle, y: bottom }, name || 'Floor plan', { height: TEXT_MM * 1.6 })
-  w.text('A-ANNO-TEXT', { x: middle, y: bottom - 0.5 }, 'GROUND FLOOR PLAN - ALL DIMENSIONS IN MILLIMETRES - CONCEPT DESIGN, VERIFY ON SITE')
+  w.text('A-ANNO-TEXT', { x: middle, y: bottom - 0.5 }, `${FLOOR_TITLES[level]} - ALL DIMENSIONS IN MILLIMETRES - CONCEPT DESIGN, VERIFY ON SITE`)
   const n = { x: left, y: bottom }
   w.shape('A-ANNO-TEXT', { points: [{ x: n.x, y: n.y - 0.8 }, { x: n.x, y: n.y + 0.6 }], closed: false })
   w.shape('A-ANNO-TEXT', { points: [{ x: n.x - 0.2, y: n.y + 0.2 }, { x: n.x, y: n.y + 0.6 }, { x: n.x + 0.2, y: n.y + 0.2 }], closed: true })
@@ -184,6 +196,12 @@ function drawPlan(w, result, candidate, name) {
 export function planToDxf(result, candidate, name = '') {
   const body = new Writer()
   drawPlan(body, result, candidate, name)
+  const above = candidate.upper_floors?.[0]
+  if (above) {
+    const plot = bounds(result.plot.boundary)
+    body.offset = plot.width + FLOOR_GAP_M
+    drawPlan(body, result, above, name, 1)
+  }
   const { min, max } = body
   const w = new Writer()
 

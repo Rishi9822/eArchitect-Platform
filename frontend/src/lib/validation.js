@@ -1,3 +1,4 @@
+import { floorCount, floorOf, roomsOnFloor } from './floors.js'
 import { LIMITS, ROOM_TYPES, ZONES } from './limits.js'
 import { polygonArea, selfIntersections, distance } from './geometry.js'
 
@@ -74,7 +75,7 @@ export function validatePlot(plot) {
   return { errors, warnings, area }
 }
 
-export function validateProgramme(rooms, entrance) {
+export function validateProgramme(rooms, entrance, floors = 1) {
   const errors = []
   const warnings = []
   const known = new Set(ROOM_TYPES.map((t) => t.value))
@@ -134,10 +135,38 @@ export function validateProgramme(rooms, entrance) {
       message: `Entrances wider than ${LIMITS.MAX_ENTRANCE_WIDTH_USEFUL_M} m are reduced to ${LIMITS.MAX_ENTRANCE_WIDTH_USEFUL_M} m.`,
     })
   }
-  if (!rooms.some((r) => r.type === 'living')) {
+  if (floors === 2 && rooms.length) {
+    errors.push(...floorProblems(rooms))
+    warnings.push(...floorNotes(rooms))
+  }
+  if (!rooms.some((r) => r.type === 'living' && (floors === 1 || floorOf(r) === 0))) {
     warnings.push({ code: 'NO_LIVING', message: 'There is no living room in the programme.' })
   }
   return { errors, warnings, totalRooms: total }
+}
+
+function floorProblems(rooms) {
+  const upstairs = roomsOnFloor(rooms, 1)
+  const has = (kinds) => upstairs.some((r) => kinds.includes(r.type))
+  const out = []
+  if (!upstairs.length) out.push({ code: 'NO_UPPER_ROOMS', message: 'Put at least one room on the first floor, or choose one floor.' })
+  if (!roomsOnFloor(rooms, 0).length) out.push({ code: 'NO_GROUND_ROOMS', message: 'Put at least one room on the ground floor.' })
+  if (has(['bedroom', 'master_bedroom']) && !has(['toilet', 'bathroom'])) {
+    out.push({ code: 'UPPER_TOILET', message: 'The first floor has bedrooms: add a toilet up there too.' })
+  }
+  return out
+}
+
+/** What the engine will do differently upstairs than asked. */
+function floorNotes(rooms) {
+  const upstairs = roomsOnFloor(rooms, 1)
+  const count = (kinds) => upstairs.reduce((sum, r) => sum + (kinds.includes(r.type) ? Number(r.count) || 0 : 0), 0)
+  const toilets = count(['toilet', 'bathroom'])
+  if (!count(['master_bedroom']) || toilets !== 1 || count(['bedroom', 'master_bedroom']) <= 1) return []
+  return [{
+    code: 'UPPER_NO_MASTER',
+    message: 'The first floor has one toilet for several bedrooms, so the master bedroom is planned as an ordinary bedroom. Add a second toilet up there to give it its own.',
+  }]
 }
 
 /** Build the request body for POST /api/v1/layouts/generate from a project. */
@@ -155,6 +184,8 @@ export function buildGenerateRequest(project) {
     if (typeof r.exterior_wall_required === 'boolean') out.exterior_wall_required = r.exterior_wall_required
     return out
   }
+  const two = floorCount(project.preferences) === 2
+  const ground = two ? roomsOnFloor(project.rooms, 0) : project.rooms
   return {
     plot: {
       points: project.plot.points.map((p) => ({
@@ -165,13 +196,14 @@ export function buildGenerateRequest(project) {
       road_side: 'front',
       setback: project.plot.setback,
     },
-    rooms: project.rooms.map(clean),
+    rooms: ground.map(clean),
+    ...(two ? { upper_rooms: roomsOnFloor(project.rooms, 1).map(clean) } : {}),
     entrance: { side: project.entrance.side, width: project.entrance.width },
     preferences: {
       parking: project.rooms.some((r) => r.type === 'parking') || !!project.preferences.parking,
       ventilation_priority: !!project.preferences.ventilation_priority,
       natural_light_priority: !!project.preferences.natural_light_priority,
-      staircase: project.preferences.staircase !== false,
+      staircase: two || project.preferences.staircase !== false,     // the way upstairs
       vastu: project.preferences.vastu === true,
       ...(project.preferences.spaciousness ? { spaciousness: project.preferences.spaciousness } : {}),
       ...(project.preferences.living_dining ? { living_dining: project.preferences.living_dining } : {}),
@@ -182,7 +214,7 @@ export function buildGenerateRequest(project) {
 
 export function validateProject(project) {
   const plot = validatePlot(project.plot)
-  const programme = validateProgramme(project.rooms, project.entrance)
+  const programme = validateProgramme(project.rooms, project.entrance, floorCount(project.preferences))
   return {
     plot,
     programme,

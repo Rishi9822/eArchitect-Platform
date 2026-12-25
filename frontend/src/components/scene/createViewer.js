@@ -96,7 +96,8 @@ export function createViewer(host, { quality, reducedMotion, formatArea, onPhase
    */
   function frameRing(azimuth, elevation, ring = model.plot, share = 0.9) {
     const b = bounds(ring)
-    const target = new Vector3((b.minX + b.maxX) / 2, 0.4, -(b.minY + b.maxY) / 2)
+    const lift = model.lift ?? 0 // a first floor stands higher
+    const target = new Vector3((b.minX + b.maxX) / 2, 0.4 + lift / 2, -(b.minY + b.maxY) / 2)
     let distance = Math.max(8, Math.hypot(b.width, b.height) * 2)
     const slope = Math.tan((FOV * RAD) / 2)
     probe.aspect = camera.aspect
@@ -106,7 +107,7 @@ export function createViewer(host, { quality, reducedMotion, formatArea, onPhase
       const min = { x: Infinity, y: Infinity }
       const max = { x: -Infinity, y: -Infinity }
       for (const p of ring) {
-        for (const up of [0, HEIGHTS.cut]) {
+        for (const up of [0, lift + HEIGHTS.cut]) {
           corner.set(p.x, up, -p.y).project(probe)
           min.x = Math.min(min.x, corner.x)
           min.y = Math.min(min.y, corner.y)
@@ -274,7 +275,10 @@ export function createViewer(host, { quality, reducedMotion, formatArea, onPhase
 
   function show(next, { animate = false, fromPlan = false } = {}) {
     // The camera stays where it is for another option on the same plot, unless it was close up on a room.
-    const keepCamera = model !== null && selected === null && !playing && JSON.stringify(model.plot) === JSON.stringify(next.plot)
+    const samePlot = model !== null && selected === null && !playing && JSON.stringify(model.plot) === JSON.stringify(next.plot)
+    const keepCamera = samePlot && model.lift === next.lift
+    // Another floor of the house stands higher or lower: seen from the same side, but framed again.
+    const turned = samePlot && !keepCamera ? currentView() : null
     endTween()
     clear()
     playing = false
@@ -296,7 +300,7 @@ export function createViewer(host, { quality, reducedMotion, formatArea, onPhase
       const element = document.createElement('div')
       element.className = LABEL
       const object = new CSS2DObject(element)
-      object.position.set(l.at.x, 0.3, -l.at.y)
+      object.position.set(l.at.x, (model.lift ?? 0) + 0.3, -l.at.y)
       scene.add(object)
       return { object, element, data: l }
     })
@@ -337,7 +341,7 @@ export function createViewer(host, { quality, reducedMotion, formatArea, onPhase
       setCamera(planView())
       tweenTo(overviewView(), 1.1)
     } else if (!keepCamera) {
-      setCamera(overviewView())
+      setCamera(turned ? frameRing(turned.azimuth, turned.elevation) : overviewView())
     }
     invalidate()
   }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isAbort } from '../api/client.js'
 import { editLayout } from '../api/engine.js'
+import { floorView } from '../lib/floors.js'
 import { currentStep, emptyHistory, historyReducer } from './editHistory.js'
 
 /**
@@ -43,7 +44,7 @@ export function usePlanEditing(request, base) {
       const { candidates } = await editLayout(request, from, operation, { signal: controller.signal })
       if (controller.signal.aborted) return false
       const options = operation.kind === 'replan' ? candidates : null
-      update({ type, step: { candidate: candidates[0], options, attempt, from } })
+      update({ type, step: { candidate: candidates[0], options, attempt, from, floor: operation.floor ?? 0 } })
       setStatus({ busy: null, error: null })
       return true
     } catch (error) {
@@ -55,6 +56,14 @@ export function usePlanEditing(request, base) {
   const change = (action) => {
     stop()
     update(action)
+  }
+
+  // Which floor an operation is about; the engine needs to hear it only upstairs.
+  const on = (floor) => (floor ? { floor } : {})
+  // Locks are kept for the whole house; a floor is rearranged with its own.
+  const lockedOn = (house, floor) => {
+    const ids = new Set(floorView(house, floor)?.rooms.map((r) => r.id))
+    return history.locked.filter((id) => ids.has(id))
   }
 
   return {
@@ -69,12 +78,14 @@ export function usePlanEditing(request, base) {
     canRedo: history.index < history.steps.length - 1,
     busy: status.busy,
     error: status.error,
-    moveWall: (wall, distance) => run(current, { kind: 'move_wall', start: wall.start, end: wall.end, distance }),
-    swap: (a, b) => run(current, { kind: 'swap_rooms', room_a: a, room_b: b }),
-    replan: () => run(current, { kind: 'replan', locked: history.locked, attempt: 0 }),
+    optionsFloor: step?.floor ?? 0,
+    moveWall: (wall, distance, floor = 0) => run(current, { kind: 'move_wall', ...on(floor), start: wall.start, end: wall.end, distance }),
+    swap: (a, b, floor = 0) => run(current, { kind: 'swap_rooms', ...on(floor), room_a: a, room_b: b }),
+    replan: (floor = 0) => run(current, { kind: 'replan', ...on(floor), locked: lockedOn(current, floor), attempt: 0 }),
     moreOptions: () => {
       const attempt = (step?.attempt ?? 0) + 1
-      return run(step?.from, { kind: 'replan', locked: history.locked, attempt }, { type: 'replace', attempt })
+      const floor = step?.floor ?? 0
+      return run(step?.from, { kind: 'replan', ...on(floor), locked: lockedOn(step?.from, floor), attempt }, { type: 'replace', attempt })
     },
     choose: (option) => change({ type: 'choose', option }),
     undo: () => change({ type: 'undo' }),

@@ -10,6 +10,9 @@ import { siteShapes } from '../site.js'
 import { furnitureParts } from './furniture.js'
 
 export const HEIGHTS = Object.freeze({ floor: 0.06, cut: 1.4, full: 3, door: 2.1 })
+export const SLAB_M = 0.15
+/** How high a first floor stands. */
+export const STOREY_M = HEIGHTS.full + SLAB_M
 
 const DEFAULT_THICKNESS = 0.15
 const LEAF_M = 0.05
@@ -132,7 +135,30 @@ function labelAt(room) {
   return { x: span ? (span.min + span.max) / 2 : c.x, y: c.y }
 }
 
+/**
+ * The model of the floor on the screen. A first floor (`candidate.below` is the
+ * floor under it) stands on the ground floor, which is shown complete and still.
+ */
 export function buildSceneModel(result, candidate) {
+  const model = floorModel(result, candidate)
+  if (!candidate.below) return { ...model, lift: 0, below: null }
+  const ground = floorModel(result, candidate.below)
+  return {
+    ...model,
+    lift: STOREY_M,
+    centre: ground.centre,
+    driveways: ground.driveways,               // the land belongs to the floor on it
+    paths: ground.paths,
+    below: {
+      walls: ground.walls,
+      panels: ground.panels,
+      fittings: ground.fittings,
+      roof: candidate.below.footprint?.boundary ?? null,
+    },
+  }
+}
+
+function floorModel(result, candidate) {
   const plot = result.plot.boundary
   const rooms = candidate.rooms
   const walls = candidate.walls
@@ -140,7 +166,7 @@ export function buildSceneModel(result, candidate) {
   const roomById = Object.fromEntries(rooms.map((r) => [r.id, { ...r, centroid: centreOfRoom(r) }]))
   const names = roomLabels(rooms)
   const house = bounds(candidate.footprint?.boundary ?? rooms.flatMap((r) => r.polygon))
-  const site = siteShapes(plot, candidate)
+  const site = candidate.level === 1 ? { driveways: [], paths: [] } : siteShapes(plot, candidate)
 
   const fittings = [
     ...candidate.windows.map((w) => fitting(w, 'window', wallById[w.wall_id], roomById)),

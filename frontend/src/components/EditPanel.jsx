@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { floorView } from '../lib/floors.js'
 import { withRoomNames } from '../lib/layoutDisplay.js'
 import { describeError } from '../lib/messages.js'
 import { fmtNumber } from '../lib/units.js'
@@ -11,11 +12,17 @@ const BUSY = {
 }
 const FIXED = new Set(['passage', 'corridor'])
 
-/** Tools for changing the selected plan. The drawing itself carries the wall handles. */
-export default function EditPanel({ editing, candidate, labels, selected, onSelect, onDone }) {
-  const { locked, options, busy } = editing
+/**
+ * Tools for changing the selected plan. The drawing itself carries the wall handles.
+ * `candidate` is the floor on the screen; `house` the whole option it belongs to.
+ */
+export default function EditPanel({ editing, candidate, house = candidate, floor = 0, labels, selected, onSelect, onDone }) {
+  const { locked, busy } = editing
+  const twoFloors = !!house.upper_floors?.length
+  const options = (editing.optionsFloor ?? 0) === floor ? editing.options : null
   const rooms = candidate.rooms
-    .filter((r) => !FIXED.has(r.type))
+    // with two floors the stair joins them: it cannot be moved, swapped or locked
+    .filter((r) => !FIXED.has(r.type) && !(twoFloors && r.type === 'staircase'))
     .sort((a, b) => labels[a.id].localeCompare(labels[b.id], 'en', { numeric: true }))
   const chosen = rooms.filter((r) => selected.includes(r.id)).map((r) => r.id)
   const allLocked = chosen.length > 0 && chosen.every((id) => locked.includes(id))
@@ -45,7 +52,10 @@ export default function EditPanel({ editing, candidate, labels, selected, onSele
         <li><strong>Swap two rooms:</strong> click both of them, then “Swap two rooms”.</li>
         <li><strong>Keep what you like:</strong> click those rooms, press “Lock”, then have the rest arranged again.</li>
       </ul>
-      <p className="text-xs text-ash-600">The passage and the car bay stay where they are.</p>
+      <p className="text-xs text-ash-600">
+        {floor === 0 && 'The car bay stays where it is; '}{floor === 0 ? 'rearranging' : 'Rearranging'} may draw the passage anew.
+        {twoFloors && ' The staircase joins the two floors, so it stays too.'}
+      </p>
 
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rooms">
         {rooms.map((r) => {
@@ -69,11 +79,11 @@ export default function EditPanel({ editing, candidate, labels, selected, onSele
         <Button size="sm" disabled={!chosen.length || !!busy} onClick={() => editing.setLocked(chosen, !allLocked)}>
           {allLocked ? 'Unlock' : 'Lock'}
         </Button>
-        <Button size="sm" disabled={chosen.length !== 2 || !!busy} title={chosen.length === 2 ? undefined : 'Choose exactly two rooms'} onClick={() => editing.swap(chosen[0], chosen[1])}>
+        <Button size="sm" disabled={chosen.length !== 2 || !!busy} title={chosen.length === 2 ? undefined : 'Choose exactly two rooms'} onClick={() => editing.swap(chosen[0], chosen[1], floor)}>
           Swap two rooms
         </Button>
-        <Button size="sm" variant="primary" disabled={!!busy} onClick={editing.replan}>
-          {locked.length ? 'Regenerate the rest' : 'Rearrange all rooms'}
+        <Button size="sm" variant="primary" disabled={!!busy} onClick={() => editing.replan(floor)}>
+          {candidate.rooms.some((r) => locked.includes(r.id) && !(twoFloors && r.type === 'staircase')) ? 'Regenerate the rest' : 'Rearrange all rooms'}
         </Button>
         <span className="mx-1 h-5 w-px bg-ash-300" aria-hidden="true" />
         <Button size="sm" variant="ghost" disabled={!canUndo} onClick={undo}>Undo</Button>
@@ -90,8 +100,8 @@ export default function EditPanel({ editing, candidate, labels, selected, onSele
       {options && (
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Arrangements">
           {options.map((o, i) => (
-            <Button key={o.id} size="sm" aria-pressed={o.id === candidate.id} variant={o.id === candidate.id ? 'primary' : 'secondary'} onClick={() => editing.choose(i)}>
-              Arrangement {i + 1} · {fmtNumber((o.score.overall ?? 0) * 100, 0)} / 100
+            <Button key={o.id} size="sm" aria-pressed={o.id === house.id} variant={o.id === house.id ? 'primary' : 'secondary'} onClick={() => editing.choose(i)}>
+              Arrangement {i + 1} · {fmtNumber((floorView(o, floor).score.overall ?? 0) * 100, 0)} / 100
             </Button>
           ))}
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={editing.moreOptions}>Show others</Button>

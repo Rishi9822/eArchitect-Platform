@@ -11,6 +11,7 @@ import StepNav from '../components/StepNav.jsx'
 import { compactPlan } from '../api/engine.js'
 import { Alert, Button, Card, Spinner } from '../components/ui.jsx'
 import { deviceQuality } from '../lib/scene/quality.js'
+import { floorCount } from '../lib/floors.js'
 import { fmtNumber, sqmToSqft } from '../lib/units.js'
 import { buildGenerateRequest, validateProject } from '../lib/validation.js'
 import { projectReducer } from '../state/projectReducer.js'
@@ -125,7 +126,7 @@ function Editor({ initial }) {
   const plotProblems = validation.plot.errors.length
   const roomProblems = validation.programme.errors.length
   const problems = (n) => `${n} thing${n > 1 ? 's' : ''} to fix`
-  const roomCount = `${validation.programme.totalRooms} rooms`
+  const roomCount = `${validation.programme.totalRooms} rooms${floorCount(project.preferences) === 2 ? ' on 2 floors' : ''}`
   const plotSize = `${fmtNumber(sqmToSqft(validation.plot.area || 0), 0)} sq ft`
   const status = {
     plot: plotProblems ? { state: 'problem', text: problems(plotProblems) } : { state: 'done', text: plotSize },
@@ -192,6 +193,7 @@ function Editor({ initial }) {
               editing={editing}
               fresh={generation.task === 'generate' && generation.status === 'success'}
               onEstimate={() => setStep('estimate')}
+              askedFloors={floorCount(source?.inputs.preferences)}
             />
           )}
         </div>
