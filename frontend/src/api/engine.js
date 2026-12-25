@@ -18,9 +18,9 @@ export function parseLayoutResponse(data) {
   const bad = (why) => new ApiError({ code: 'BAD_RESPONSE', message: `Unexpected engine response: ${why}` })
   if (!data || typeof data !== 'object' || !Array.isArray(data.candidates)) throw bad('no candidates')
   if (!isRing(data.plot?.boundary)) throw bad('no plot boundary')
-  const candidates = data.candidates.map((c, i) => {
+  const floor = (c, what) => {
     if (!c || !Array.isArray(c.rooms) || !c.rooms.every((r) => isRing(r.polygon))) {
-      throw bad(`candidate ${i + 1} has invalid rooms`)
+      throw bad(`${what} has invalid rooms`)
     }
     return {
       ...c,
@@ -36,6 +36,17 @@ export function parseLayoutResponse(data) {
       score: c.score ?? {},
       validation: c.validation ?? { valid: false, warnings: [], errors: [] },
     }
+  }
+  const candidates = data.candidates.map((c, i) => {
+    const ground = floor(c, `candidate ${i + 1}`)
+    if (!Array.isArray(c.upper_floors) || !c.upper_floors.length) return ground
+    return {
+      ...ground,
+      upper_floors: c.upper_floors.slice(0, 1).map((f) => ({
+        ...floor(f, `the first floor of candidate ${i + 1}`),
+        terraces: list(f?.terraces, (t) => isRing(t?.polygon)),
+      })),
+    }
   })
   return { ...data, candidates, warnings: Array.isArray(data.warnings) ? data.warnings : [] }
 }
@@ -50,24 +61,33 @@ export async function generateLayout(body, { signal } = {}) {
   return parseLayoutResponse(data)
 }
 
-/** The rooms of a plan, all the engine needs to change or reopen it. */
-export const compactPlan = (candidate) => ({
-  rooms: candidate.rooms.map((r) => ({
-    id: r.id, type: r.type, polygon: r.polygon.map(({ x, y }) => ({ x, y })), ...(r.variant ? { variant: r.variant } : {}),
-  })),
-  spaciousness: candidate.spaciousness ?? 'standard',
-  added_rooms: candidate.added_rooms ?? [],
-})
+const compactRooms = (floor) => floor.rooms.map((r) => ({
+  id: r.id, type: r.type, polygon: r.polygon.map(({ x, y }) => ({ x, y })), ...(r.variant ? { variant: r.variant } : {}),
+}))
+
+/**
+ * The rooms of a plan, all the engine needs to change or reopen it. Takes a
+ * candidate of the engine or a saved plan (which holds its first floor as `upper`).
+ */
+export const compactPlan = (candidate) => {
+  const above = candidate.upper_floors?.[0] ?? candidate.upper
+  return {
+    rooms: compactRooms(candidate),
+    spaciousness: candidate.spaciousness ?? 'standard',
+    added_rooms: candidate.added_rooms ?? [],
+    ...(above ? { upper: { rooms: compactRooms(above), added_rooms: above.added_rooms ?? [] } } : {}),
+  }
+}
 
 /**
  * Change a plan: move a wall, swap rooms, plan the unlocked rooms again, or only
  * check it. `request` is the generate request the plan came from.
  */
 export async function editLayout(source, candidate, operation, { signal } = {}) {
-  const { plot, rooms, entrance, preferences } = source
+  const { plot, rooms, upper_rooms, entrance, preferences } = source
   const data = await request(ENGINE_URL, '/api/v1/layouts/edit', {
     method: 'POST',
-    body: { plot, rooms, entrance, preferences, plan: compactPlan(candidate), operation },
+    body: { plot, rooms, ...(upper_rooms ? { upper_rooms } : {}), entrance, preferences, plan: compactPlan(candidate), operation },
     signal,
     timeoutMs: EDIT_TIMEOUT_MS,
   })

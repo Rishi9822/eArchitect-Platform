@@ -1,3 +1,4 @@
+import { floorCount, joinFloors, splitFloors, usualFloor } from '../lib/floors.js'
 import { LIMITS } from '../lib/limits.js'
 import { PROGRAMME_PRESETS, PLOT_PRESETS, room } from '../lib/presets.js'
 import { ROOM_TYPES } from '../lib/limits.js'
@@ -38,15 +39,32 @@ export function projectReducer(state, action) {
     case 'rooms/add': {
       if (state.rooms.length >= LIMITS.MAX_ROOM_ENTRIES) return state
       const t = ROOM_TYPES.find((x) => x.value === (action.roomType ?? 'bedroom')) ?? ROOM_TYPES[0]
-      return { ...state, rooms: [...state.rooms, room(t.value, 1, t.defaultArea)] }
+      const floor = floorCount(state.preferences) === 2 && usualFloor(t.value) === 1 ? { floor: 1 } : {}
+      return { ...state, rooms: [...state.rooms, room(t.value, 1, t.defaultArea, floor)] }
     }
-    case 'rooms/update':
-      return { ...state, rooms: state.rooms.map((r) => (r.key === action.key ? { ...r, ...action.patch } : r)) }
+    case 'rooms/update': {
+      const change = (r) => {
+        const next = { ...r, ...action.patch }
+        return next.type === 'parking' && next.floor ? { ...next, floor: 0 } : next   // a car stays downstairs
+      }
+      return { ...state, rooms: state.rooms.map((r) => (r.key === action.key ? change(r) : r)) }
+    }
     case 'rooms/remove':
       return { ...state, rooms: state.rooms.filter((r) => r.key !== action.key) }
     case 'rooms/preset': {
       const preset = PROGRAMME_PRESETS.find((p) => p.id === action.id)
-      return preset ? { ...state, rooms: preset.build() } : state
+      if (!preset) return state
+      const rooms = preset.build()
+      return { ...state, rooms: floorCount(state.preferences) === 2 ? splitFloors(rooms) : rooms }
+    }
+    case 'floors/set': {
+      if (action.value === floorCount(state.preferences)) return state
+      const two = action.value === 2
+      return {
+        ...state,
+        rooms: two ? splitFloors(state.rooms) : joinFloors(state.rooms),
+        preferences: { ...state.preferences, floors: two ? 2 : 1 },
+      }
     }
     case 'entrance/set':
       return { ...state, entrance: { ...state.entrance, ...action.patch } }

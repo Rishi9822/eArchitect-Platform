@@ -46,6 +46,19 @@ prefixes behind your reverse proxy, or set `VITE_ENGINE_URL` / `VITE_ESTIMATOR_U
   `src/lib/theme.js`, because an exported SVG or PNG has no stylesheet.
 - "Will it fit?" on the Rooms step is a rough estimate made in the browser (`src/lib/summary.js`); the engine decides.
 
+## Two floors
+
+"Floors" on the Rooms step splits the programme: living, dining, kitchen, one bedroom and one toilet stay downstairs, and each room row
+has a "Floor" choice. The staircase is then always planned. On the Layouts step a floor switch shows one floor at a time; editing works on
+the floor shown, exports of the drawing are per floor, and DXF and JSON hold the whole house. In 3D the first floor stands on the ground
+floor, with the terrace on the open part of the slab. `src/lib/floors.js` holds the rules for rooms and floors.
+
+## Cost estimate
+
+The estimate covers structure and masonry, finishes, doors and windows, painting, plumbing, electrical work, foundation, stairs and
+parapets, and labour, for every floor. What it leaves out (land, approvals, furniture and so on) is listed under the figures. All rates and
+the labour share can be overridden on screen; they are kept in the browser.
+
 ## 3D view and assembly animation
 
 A newly generated plan is put together on screen: the plot is set out, then floors, wall pieces, doors and windows and
@@ -85,5 +98,6 @@ the garden, which `src/lib/site.js` works out from the plan.
 - Projects are saved in the browser (localStorage), with JSON import/export. There is **no login**:
   accounts need a backend, and a client-only login would give no real protection.
 - Coordinates are metres with north up; room areas are entered in sq ft (the engine's contract).
-- The estimator currently has rates for **Nagpur** only.
-- Layout generation takes 5-25 s depending on the plot and the computer; a change to a plan takes 1-4 s.
+- The estimator has built-in rates for **Nagpur** only; for other places, enter local rates on the Cost step.
+- Layout generation takes 5-30 s depending on the plot and the computer, and two floors about 25-40 s. A change to a plan takes a few
+  seconds; "Regenerate the rest" can take longer.

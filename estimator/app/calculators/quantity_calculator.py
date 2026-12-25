@@ -1,5 +1,6 @@
-from typing import Any, Dict
+from typing import Any, Dict, List
 
+from app.calculators import openings as openings_of
 from app.core.constants import (
     CEMENT_BAG_WEIGHT_KG,
     DEFAULT_BRICK_HEIGHT_M,
@@ -21,7 +22,10 @@ from app.core.constants import (
     DEFAULT_CONCRETE_AGGREGATE_RATIO,
     SQFT_TO_SQM,
     FT_TO_M,
+    IN_TO_M,
+    MAX_OPENING_SHARE_OF_WALL,
 )
+from app.core.errors import EstimateError
 
 
 class QuantityCalculator:
@@ -80,12 +84,13 @@ class QuantityCalculator:
         wall_length_ft: float,
         wall_height_ft: float,
         wall_thickness_in: float,
+        openings_area_sqm: float = 0.0,
     ) -> Dict[str, Any]:
         """
         Calculate masonry wall volume including wastage.
 
         This is an estimation-level masonry volume calculation.
-        Openings such as doors and windows are not deducted here yet.
+        Doors and windows (``openings_area_sqm``) are taken out of the walls.
         """
 
         if wall_length_ft <= 0:
@@ -102,8 +107,7 @@ class QuantityCalculator:
         wall_thickness_m = wall_thickness_in * 0.0254
 
         wall_volume_m3 = (
-            wall_length_m
-            * wall_height_m
+            self._solid_wall_area(wall_length_m * wall_height_m, openings_area_sqm)
             * wall_thickness_m
         )
 
@@ -433,14 +437,13 @@ class QuantityCalculator:
         self,
         wall_length_ft: float,
         wall_height_ft: float,
+        openings_area_sqm: float = 0.0,
     ) -> Dict[str, Any]:
         """
-        Calculate gross plaster quantity for both sides of walls
-        and estimate cement/sand components using a 1:4 mix ratio.
+        Calculate plaster quantity for both sides of walls, less doors and
+        windows, and estimate cement/sand components using a 1:4 mix ratio.
 
         This is an estimation-level calculation.
-        Door and window opening deductions will be handled separately
-        when actual layout geometry is available.
         """
 
         if wall_length_ft <= 0:
@@ -453,8 +456,7 @@ class QuantityCalculator:
         wall_height_m = wall_height_ft * 0.3048
 
         gross_wall_area_sqm = (
-            wall_length_m
-            * wall_height_m
+            self._solid_wall_area(wall_length_m * wall_height_m, openings_area_sqm)
             * 2
         )
 
@@ -569,6 +571,77 @@ class QuantityCalculator:
             ),
         }
 
+    @staticmethod
+    def _solid_wall_area(wall_area_sqm: float, openings_area_sqm: float) -> float:
+        """One face of the walls without the openings, never less than half."""
+        return wall_area_sqm - min(
+            max(openings_area_sqm, 0.0),
+            wall_area_sqm * MAX_OPENING_SHARE_OF_WALL,
+        )
+
+    def _materials(
+        self,
+        *,
+        floor_area_sqft: float,
+        built_up_area_sqft: float,
+        wall_length_ft: float,
+        ceiling_height_ft: float,
+        wall_thickness_in: float,
+        openings_area_sqm: float,
+    ) -> Dict[str, Dict[str, Any]]:
+        """The civil materials of a house, by name."""
+        flooring = self.calculate_flooring_quantity(floor_area_sqft)
+
+        masonry = self.calculate_masonry_quantity(
+            wall_length_ft,
+            ceiling_height_ft,
+            wall_thickness_in,
+            openings_area_sqm,
+        )
+
+        bricks = self.calculate_brick_quantity(masonry["total_quantity"])
+
+        mortar = self.calculate_mortar_quantity(
+            masonry["total_quantity"],
+            bricks["brick_count"],
+        )
+
+        plaster = self.calculate_plaster_quantity(
+            wall_length_ft,
+            ceiling_height_ft,
+            openings_area_sqm,
+        )
+
+        concrete = self.calculate_concrete_volume(built_up_area_sqft)
+        concrete.update(
+            self.calculate_concrete_materials(concrete["base_quantity"])
+        )
+
+        steel = self.calculate_steel_quantity(built_up_area_sqft)
+
+        return {
+            "flooring": flooring,
+            "masonry": masonry,
+            "bricks": bricks,
+            "mortar": mortar,
+            "plaster": plaster,
+            "concrete": concrete,
+            "steel": steel,
+        }
+
+    @staticmethod
+    def _assumptions() -> List[Dict[str, Any]]:
+        return [
+            {"name": name, "value": value, "unit": unit}
+            for name, value, unit in (
+                ("flooring_wastage", DEFAULT_FLOORING_WASTAGE_PERCENT, "percent"),
+                ("masonry_wastage", DEFAULT_MASONRY_WASTAGE_PERCENT, "percent"),
+                ("concrete_wastage", 5.0, "percent"),
+                ("reinforcement_steel_wastage", 5.0, "percent"),
+                ("plaster_thickness", DEFAULT_PLASTER_THICKNESS_M, "m"),
+            )
+        ]
+
     def calculate_quick(
         self,
         project: Dict[str, Any],
@@ -577,82 +650,36 @@ class QuantityCalculator:
         Calculate material quantities for a quick estimate.
         """
 
-        flooring = self.calculate_flooring_quantity(
-            project["built_up_area_sqft"]
+        built_up = project["built_up_area_sqft"]
+        floors = project.get("floors", 1)
+        openings = openings_of.assumed(
+            project.get("rooms", 0),
+            project.get("bathrooms", 0),
+            built_up,
         )
 
-        masonry = self.calculate_masonry_quantity(
-            project["wall_length_ft"],
-            project["ceiling_height_ft"],
-            project["wall_thickness_in"],
-        )
-
-        bricks = self.calculate_brick_quantity(
-            masonry["total_quantity"]
-        )
-
-        mortar = self.calculate_mortar_quantity(
-            masonry["total_quantity"],
-            bricks["brick_count"],
-        )
-
-        plaster = self.calculate_plaster_quantity(
-            project["wall_length_ft"],
-            project["ceiling_height_ft"],
-        )
-
-        concrete = self.calculate_concrete_volume(
-            project["built_up_area_sqft"]
-        )
-
-        concrete_materials = self.calculate_concrete_materials(
-            concrete["base_quantity"]
-        )
-
-        concrete.update(concrete_materials)
-
-        steel = self.calculate_steel_quantity(
-            project["built_up_area_sqft"]
+        materials = self._materials(
+            floor_area_sqft=built_up,
+            built_up_area_sqft=built_up,
+            wall_length_ft=project["wall_length_ft"],
+            ceiling_height_ft=project["ceiling_height_ft"],
+            wall_thickness_in=project["wall_thickness_in"],
+            openings_area_sqm=openings.wall_area_sqm,
         )
 
         return {
             "mode": "quick",
-            "materials": [
-                flooring,
-                masonry,
-                bricks,
-                mortar,
-                plaster,
-                concrete,
-                steel,
-            ],
-            "assumptions": [
-                {
-                    "name": "flooring_wastage",
-                    "value": DEFAULT_FLOORING_WASTAGE_PERCENT,
-                    "unit": "percent",
-                },
-                {
-                    "name": "masonry_wastage",
-                    "value": DEFAULT_MASONRY_WASTAGE_PERCENT,
-                    "unit": "percent",
-                },
-                {
-                    "name": "concrete_wastage",
-                    "value": 5.0,
-                    "unit": "percent",
-                },
-                {
-                    "name": "reinforcement_steel_wastage",
-                    "value": 5.0,
-                    "unit": "percent",
-                },
-                {
-                    "name": "plaster_thickness",
-                    "value": DEFAULT_PLASTER_THICKNESS_M,
-                    "unit": "m",
-                },
-            ],
+            "materials": list(materials.values()),
+            "assumptions": self._assumptions(),
+            "site": self._site(
+                openings,
+                materials,
+                floor_area_sqft=built_up,
+                built_up_area_sqft=built_up,
+                ground_floor_area_sqft=built_up / floors,
+                bathrooms=project.get("bathrooms", 0),
+                kitchens=project.get("kitchens", 1),
+            ),
         }
 
     def calculate_layout(
@@ -662,106 +689,95 @@ class QuantityCalculator:
     ) -> Dict[str, Any]:
         """
         Calculate material quantities using the selected
-        geometry-engine layout.
+        geometry-engine layout, all its floors together.
         """
 
-        measurements = layout.get("measurements", {})
+        floors = [layout, *layout.get("upper_floors", [])]
+        areas = [self._floor_measurements(floor) for floor in floors]
+        floor_area = sum(a[0] for a in areas)
+        built_up = sum(a[1] for a in areas)
+        wall_length_ft = sum(a[2] for a in areas) / FT_TO_M
+        openings = openings_of.total(openings_of.from_floor(floor) for floor in floors)
+        types = [
+            room["type"].lower()
+            for floor in floors
+            for room in floor.get("rooms", [])
+        ]
 
-        floor_area_sqft = measurements.get("floor_area_sqft")
-
-        if not floor_area_sqft:
-            floor_area_sqft = measurements.get(
-                "built_up_area_sqft"
-            )
-
-        if not floor_area_sqft:
-            raise ValueError(
-                "Layout does not contain a usable floor area."
-            )
-
-        built_up_area_sqft = measurements.get(
-            "built_up_area_sqft"
-        )
-
-        if not built_up_area_sqft:
-            raise ValueError(
-                "Layout does not contain a usable built-up area."
-            )
-
-        flooring = self.calculate_flooring_quantity(
-            floor_area_sqft
-        )
-
-        concrete = self.calculate_concrete_volume(
-        built_up_area_sqft
-        )
-        concrete_materials = self.calculate_concrete_materials(
-        concrete["base_quantity"]
-        )
-        concrete.update(concrete_materials)
-
-        steel = self.calculate_steel_quantity(
-            built_up_area_sqft
-        )
-
-        total_wall_length_m = measurements.get(
-            "total_wall_length_m"
-        )
-
-        if not total_wall_length_m:
-            raise ValueError(
-                "Layout does not contain a usable total wall length."
-            )
-
-        wall_length_ft = total_wall_length_m / FT_TO_M
-
-        masonry = self.calculate_masonry_quantity(
+        materials = self._materials(
+            floor_area_sqft=floor_area,
+            built_up_area_sqft=built_up,
             wall_length_ft=wall_length_ft,
-            wall_height_ft=project["ceiling_height_ft"],
+            ceiling_height_ft=project["ceiling_height_ft"],
             wall_thickness_in=project["wall_thickness_in"],
-        )
-
-
-        brick_count = self.calculate_brick_quantity(
-        masonry["total_quantity"]
-        )
-
-        mortar = self.calculate_mortar_quantity(
-        masonry_volume_m3=masonry["total_quantity"],
-        brick_count=brick_count["brick_count"],
-        )
-
-        plaster = self.calculate_plaster_quantity(
-        wall_length_ft=wall_length_ft,
-        wall_height_ft=project["ceiling_height_ft"],
+            openings_area_sqm=openings.wall_area_sqm,
         )
 
         return {
             "mode": "layout",
-            "materials": [
-                flooring,
-                concrete,
-                steel,
-                masonry,
-                brick_count,
-                mortar,
-                plaster,
-            ],
-            "assumptions": [
-                {
-                    "name": "flooring_wastage",
-                    "value": DEFAULT_FLOORING_WASTAGE_PERCENT,
-                    "unit": "percent",
-                },
-                {
-                    "name": "concrete_wastage",
-                    "value": 5.0,
-                    "unit": "percent",
-                },
-                {
-                    "name": "reinforcement_steel_wastage",
-                    "value": 5.0,
-                    "unit": "percent",
-                },
-            ],
+            "materials": list(materials.values()),
+            "assumptions": self._assumptions(),
+            "site": self._site(
+                openings,
+                materials,
+                floor_area_sqft=floor_area,
+                built_up_area_sqft=built_up,
+                ground_floor_area_sqft=areas[0][1],
+                bathrooms=(
+                    sum(t in openings_of.BATHROOM_TYPES for t in types)
+                    if types else project.get("bathrooms", 0)
+                ),
+                kitchens=(
+                    sum(t == "kitchen" for t in types)
+                    if types else project.get("kitchens", 1)
+                ),
+            ),
+        }
+
+    @staticmethod
+    def _floor_measurements(floor: Dict[str, Any]) -> tuple:
+        """(floor area sqft, built-up area sqft, wall length m) of one floor."""
+        measurements = floor.get("measurements") or {}
+
+        built_up = measurements.get("built_up_area_sqft")
+        floor_area = measurements.get("floor_area_sqft") or built_up
+        if not floor_area:
+            raise EstimateError("Layout does not contain a usable floor area.")
+        if not built_up:
+            raise EstimateError("Layout does not contain a usable built-up area.")
+
+        wall_length = measurements.get("total_wall_length_m")
+        if not wall_length:
+            raise EstimateError("Layout does not contain a usable total wall length.")
+
+        return floor_area, built_up, wall_length
+
+    @staticmethod
+    def _site(
+        openings: "openings_of.Openings",
+        materials: Dict[str, Dict[str, Any]],
+        *,
+        floor_area_sqft: float,
+        built_up_area_sqft: float,
+        ground_floor_area_sqft: float,
+        bathrooms: int,
+        kitchens: int,
+    ) -> Dict[str, Any]:
+        """What the fittings are counted from."""
+        return {
+            "main_doors": openings.main_doors,
+            "room_doors": openings.room_doors,
+            "toilet_doors": openings.toilet_doors,
+            "window_area_sqm": round(openings.window_area_sqm, 2),
+            # walls on both faces, and the ceilings
+            "paint_area_sqm": round(
+                materials["plaster"]["wall_surface_area"]
+                + floor_area_sqft * SQFT_TO_SQM,
+                2,
+            ),
+            "floor_area_sqft": round(floor_area_sqft, 2),
+            "built_up_area_sqft": round(built_up_area_sqft, 2),
+            "ground_floor_area_sqft": round(ground_floor_area_sqft, 2),
+            "bathrooms": bathrooms,
+            "kitchens": kitchens,
         }

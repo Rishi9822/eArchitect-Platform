@@ -69,3 +69,13 @@ DEFAULT_STEEL_KG_PER_SQFT = 4.0
 # General wastage
 
 DEFAULT_MASONRY_WASTAGE_PERCENT = 5.0
+
+# Doors and windows
+
+DEFAULT_DOOR_HEIGHT_M = 2.1
+DEFAULT_WINDOW_HEIGHT_M = 1.2
+# Without a layout: the usual door and the usual glazing of a house.
+ASSUMED_DOOR_WIDTH_M = 0.9
+ASSUMED_WINDOW_SHARE_OF_FLOOR = 0.12
+# Openings never take more than this share of the walls, whatever the numbers say.
+MAX_OPENING_SHARE_OF_WALL = 0.5

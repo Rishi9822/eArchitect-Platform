@@ -23,6 +23,25 @@ const PLAN_VARIANTS = { two_wheeler: 'parking', living_dining: 'living' }
 
 /** The plan last worked on and the inputs it was made from; null unless all of it is sound. */
 function sanitizePlan(raw) {
+  const ground = sanitizeFloor(raw)
+  if (!ground) return null
+  let upper = null
+  if (raw.upper) {
+    upper = sanitizeFloor(raw.upper)
+    if (!upper) return null          // half a house is no house
+  }
+  const inputs = sanitizeInputs(raw.inputs)
+  if (!inputs || !inputs.rooms.length) return null
+  return {
+    ...ground,
+    spaciousness: ['standard', 'generous', 'fill'].includes(raw.spaciousness) ? raw.spaciousness : 'standard',
+    ...(upper ? { upper } : {}),
+    inputs,
+  }
+}
+
+/** The rooms of one floor, or null unless all of them are sound. */
+function sanitizeFloor(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rooms)) return null
   if (raw.rooms.length < 2 || raw.rooms.length > LIMITS.MAX_PLAN_ROOMS) return null
   const rooms = []
@@ -37,13 +56,9 @@ function sanitizePlan(raw) {
     if (PLAN_VARIANTS[r.variant] === r.type) room.variant = r.variant
     rooms.push(room)
   }
-  const inputs = sanitizeInputs(raw.inputs)
-  if (!inputs || !inputs.rooms.length) return null
   return {
     rooms,
-    spaciousness: ['standard', 'generous', 'fill'].includes(raw.spaciousness) ? raw.spaciousness : 'standard',
     added_rooms: Array.isArray(raw.added_rooms) ? raw.added_rooms.filter((id) => ids.has(id)).slice(0, LIMITS.MAX_PLAN_ROOMS) : [],
-    inputs,
   }
 }
 
@@ -90,6 +105,7 @@ function sanitizeInputs(raw) {
       }
       if (ZONES.includes(r.zone)) out.zone = r.zone
       if (typeof r.exterior_wall_required === 'boolean') out.exterior_wall_required = r.exterior_wall_required
+      if (r.floor === 1 && r.type !== 'parking') out.floor = 1
       return out
     })
 
@@ -110,6 +126,7 @@ function sanitizeInputs(raw) {
       natural_light_priority: raw.preferences?.natural_light_priority !== false,
       staircase: raw.preferences?.staircase !== false,
       vastu: raw.preferences?.vastu === true,
+      ...(raw.preferences?.floors === 2 ? { floors: 2 } : {}),
       ...(['auto', 'standard', 'generous'].includes(raw.preferences?.spaciousness)
         ? { spaciousness: raw.preferences.spaciousness }
         : {}),

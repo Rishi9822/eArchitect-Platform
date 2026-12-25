@@ -17,6 +17,8 @@ const ZONE_NAMES = {
   public: 'Living areas', private: 'Private rooms', service: 'Kitchen, baths & stores', parking: 'Parking', circulation: 'Passage & stairs',
 }
 
+const NO_SITE = Object.freeze({ driveways: [], paths: [], gardens: [] })   // upstairs there is no ground
+
 const LAYERS = [
   ['rooms', 'Rooms'],
   ['furniture', 'Furniture'],
@@ -42,7 +44,9 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
   // Walls drawn to scale with their openings cut out; plain lines if the engine sent none.
   const outlines = candidate.wall_outlines?.length > 0
   const buildable = result.buildable_area?.boundary
-  const site = useMemo(() => siteShapes(plot, candidate), [plot, candidate])
+  const upstairs = candidate.level === 1
+  const site = useMemo(() => (upstairs ? NO_SITE : siteShapes(plot, candidate)), [plot, candidate, upstairs])
+  const terraces = candidate.terraces ?? []
 
   const setRef = (node) => {
     ownRef.current = node
@@ -72,7 +76,7 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
       <svg
         ref={setRef}
         role="img"
-        aria-label={`Floor plan with ${candidate.rooms.length} rooms`}
+        aria-label={`${upstairs ? 'First floor plan' : 'Floor plan'} with ${candidate.rooms.length} rooms`}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         className="print-area h-[24rem] w-full touch-none select-none rounded-xl border border-ash-200 bg-white sm:h-[34rem]"
         fontFamily="Inter, system-ui, sans-serif"
@@ -98,7 +102,7 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
       >
         {layers.site && (
           <g>
-            <polygon points={ring(plot)} fill={DRAWING.garden} stroke={DRAWING.plotLine} strokeWidth={px * 1.5} />
+            <polygon points={ring(plot)} fill={upstairs ? DRAWING.plotFill : DRAWING.garden} stroke={DRAWING.plotLine} strokeWidth={px * 1.5} />
             <g fill={DRAWING.paving} stroke={DRAWING.pavingLine} strokeWidth={px} strokeLinejoin="round">
               {site.driveways.map((d, i) => <polygon key={`drive-${i}`} data-site="driveway" points={ring(d)}><title>Driveway</title></polygon>)}
               {site.paths.map((d, i) => <polygon key={`path-${i}`} data-site="path" points={ring(d)}><title>Path to the entrance</title></polygon>)}
@@ -114,6 +118,24 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         {footprint && layers.site && (
           <polygon points={ring(footprint)} fill="none" stroke={DRAWING.wallInner} strokeWidth={px} opacity="0.4" />
         )}
+
+        {terraces.map((t, i) => {
+          const b = bounds(t.polygon)
+          const at = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }
+          const span = clearSpan(t.polygon, [at.y])
+          const x = span ? (span.min + span.max) / 2 : at.x
+          const named = pointInPolygon({ x, y: at.y }, t.polygon) && Math.min(b.width, b.height) >= 1.4
+          return (
+            <g key={`terrace-${i}`} data-site="terrace">
+              <polygon points={ring(t.polygon)} fill={DRAWING.terrace} stroke={DRAWING.terraceLine} strokeWidth={px * 1.5} strokeDasharray={`${px * 8} ${px * 3}`}>
+                <title>{`Terrace · ${area(t.area_sqm)}`}</title>
+              </polygon>
+              {named && (
+                <text x={x} y={-at.y + 0.12} fontSize={0.36} textAnchor="middle" fontStyle="italic" fill={DRAWING.textMuted} pointerEvents="none">Terrace</text>
+              )}
+            </g>
+          )
+        })}
 
         {layers.rooms && (
           <g>
@@ -220,7 +242,7 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
         )}
       </svg>
 
-      <Legend />
+      <Legend upstairs={upstairs} />
     </div>
   )
 }
@@ -254,7 +276,7 @@ function Opening({ item, wall, cut, px, colour, shapes }) {
   )
 }
 
-function Legend() {
+function Legend({ upstairs = false }) {
   return (
     <ul className="no-print flex flex-wrap gap-3 text-xs text-ash-600" aria-label="Legend">
       {Object.entries(ZONE_COLORS).map(([zone, color]) => (
@@ -263,8 +285,14 @@ function Legend() {
           {ZONE_NAMES[zone]}
         </li>
       ))}
-      <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: DRAWING.garden, outline: `1px solid ${DRAWING.setback}` }} />Garden</li>
-      <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: DRAWING.paving, outline: `1px solid ${DRAWING.pavingLine}` }} />Driveway & path</li>
+      {upstairs ? (
+        <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: DRAWING.terrace, outline: `1px solid ${DRAWING.terraceLine}` }} />Terrace</li>
+      ) : (
+        <>
+          <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: DRAWING.garden, outline: `1px solid ${DRAWING.setback}` }} />Garden</li>
+          <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: DRAWING.paving, outline: `1px solid ${DRAWING.pavingLine}` }} />Driveway & path</li>
+        </>
+      )}
       <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: DRAWING.wallOuter }} />Outer wall</li>
       <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: DRAWING.wallInner }} />Inner wall</li>
       <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: DRAWING.window }} />Window</li>

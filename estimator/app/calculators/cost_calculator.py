@@ -1,3 +1,6 @@
+from typing import Mapping, Optional
+
+from app.core.errors import EstimateError
 from app.core.rates import MATERIAL_RATES
 
 
@@ -5,7 +8,18 @@ class CostCalculator:
     """
     Calculates construction material costs using
     regional and finish-tier based rates.
+
+    ``overrides`` are the user's own rates by material; they replace the default.
+    ``flooring_tier``: the finish of the floors, when it differs from the rest.
     """
+
+    def __init__(
+        self,
+        overrides: Optional[Mapping[str, float]] = None,
+        flooring_tier: Optional[str] = None,
+    ):
+        self.overrides = dict(overrides or {})
+        self.flooring_tier = flooring_tier
 
     def get_rate(
         self,
@@ -20,9 +34,7 @@ class CostCalculator:
         city_rates = MATERIAL_RATES.get(city)
 
         if not city_rates:
-            raise ValueError(
-                f"Pricing is not available for city: {city}"
-            )
+            raise EstimateError("Pricing is not available for this city.")
 
         material_rate = city_rates.get(material)
 
@@ -31,7 +43,10 @@ class CostCalculator:
                 f"Pricing is not available for material: {material}"
             )
 
-        rate = material_rate.get(finish_tier)
+        if material == "flooring" and self.flooring_tier:
+            finish_tier = self.flooring_tier
+
+        rate = self.overrides.get(material, material_rate.get(finish_tier))
 
         if rate is None:
             raise ValueError(
@@ -332,18 +347,20 @@ class CostCalculator:
         material_cost: float,
         labor_cost: float,
         waste_cost: float = 0.0,
+        fittings_cost: float = 0.0,
     ) -> dict:
         """
         Calculate the overall construction cost summary.
         """
 
-        subtotal = material_cost + labor_cost
+        subtotal = material_cost + labor_cost + fittings_cost
         total_cost = subtotal + waste_cost
 
         return {
             "material_cost": round(material_cost, 2),
             "labor_cost": round(labor_cost, 2),
             "waste_cost": round(waste_cost, 2),
+            "fittings_cost": round(fittings_cost, 2),
             "subtotal": round(subtotal, 2),
             "total_cost": round(total_cost, 2),
         }

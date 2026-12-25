@@ -1,8 +1,10 @@
 import { Box3, Matrix4 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { parseLayoutResponse } from '../../api/engine.js'
+import { floorView } from '../../lib/floors.js'
 import { bounds } from '../../lib/geometry.js'
-import { buildSceneModel, HEIGHTS } from '../../lib/scene/model.js'
+import { buildSceneModel, HEIGHTS, STOREY_M } from '../../lib/scene/model.js'
+import twoFloorResponse from '../../test/fixtures/two_floor_response.json'
 import { layoutResponse } from '../../test/helpers.jsx'
 import { buildPlan, createMaterials } from './meshes.js'
 
@@ -118,5 +120,54 @@ describe('3D meshes', () => {
     materials.dispose()
     expect(released).toBe(geometries.size)
     expect(plan.root.children).toHaveLength(0)
+  })
+})
+
+describe('3D meshes of a first floor', () => {
+  const two = parseLayoutResponse(structuredClone(twoFloorResponse))
+  const [candidate] = two.candidates
+  const make = (floor) => {
+    const model = buildSceneModel(two, floorView(candidate, floor))
+    const materials = createMaterials()
+    const plan = buildPlan(model, materials)
+    plan.root.updateMatrixWorld(true)
+    return { model, plan }
+  }
+
+  it('stands on the ground floor, which is shown complete and still', () => {
+    const { model, plan } = make(1)
+    expect(model.lift).toBe(STOREY_M)
+    for (const floor of plan.floors) {
+      sameFootprint(onPlan(floor), candidate.upper_floors[0].rooms.find((r) => r.id === floor.userData.roomId).polygon)
+      expect(onPlan(floor).top).toBeCloseTo(STOREY_M + HEIGHTS.floor, 4)
+    }
+    const below = plan.root.getObjectByName('floor-below')
+    expect(onPlan(below).top).toBeCloseTo(STOREY_M, 2)
+    expect(plan.pieces.some((p) => below.getObjectById(p.object.id))).toBe(false)
+  })
+
+  it('cuts only the walls of the floor on the screen', () => {
+    const { plan } = make(1)
+    const below = plan.root.getObjectByName('floor-below')
+    const before = onPlan(below).top
+    plan.setHeight(HEIGHTS.cut)
+    plan.root.updateMatrixWorld(true)
+    expect(onPlan(plan.exactWalls).top).toBeCloseTo(STOREY_M + HEIGHTS.cut, 4)
+    expect(onPlan(below).top).toBeCloseTo(before, 6)
+  })
+
+  it('highlights a room upstairs at the height of its floor', () => {
+    const { plan } = make(1)
+    const [floor] = plan.floors
+    plan.select(floor.userData.roomId)
+    const overlay = plan.root.children.filter((c) => c.isMesh && !c.isInstancedMesh).at(-1)
+    overlay.updateMatrixWorld(true)
+    expect(onPlan(overlay).top).toBeCloseTo(onPlan(floor).top + 0.004, 4)
+  })
+
+  it('leaves a ground floor as it always was', () => {
+    const { model, plan } = make(0)
+    expect(model.lift).toBe(0)
+    expect(plan.root.getObjectByName('floor-below')).toBeUndefined()
   })
 })

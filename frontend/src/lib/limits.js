@@ -65,3 +65,12 @@ export function entranceSideLabel(side, roadSide) {
 }
 export const CITIES = ['Nagpur'] // the estimator currently only has rates for Nagpur
 export const FINISH_TIERS = ['standard', 'premium', 'luxury']
+
+// Mirrors the estimator's rate keys and limits (estimator/app/core/rates.py).
+export const RATE_KEYS = Object.freeze([
+  'cement', 'bricks', 'sand', 'aggregate', 'reinforcement_steel', 'flooring', 'labour_percent',
+  'door_main', 'door_internal', 'door_toilet', 'window', 'painting', 'electrical',
+  'plumbing_bathroom', 'plumbing_kitchen', 'groundwork',
+])
+export const MAX_RATE = 10_000_000
+export const MAX_LABOUR_PERCENT = 200

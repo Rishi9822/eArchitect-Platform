@@ -24,6 +24,8 @@ export const DRAWING = Object.freeze({
   accentStrong: '#673932',
   road: '#978835',
   problem: '#b91c1c',
+  terrace: '#f4ecda',
+  terraceLine: '#b59a5c',
 })
 
 // The 3D model. Floor finishes are tinted a little with the zone colour, so that a
@@ -38,6 +40,7 @@ export const SCENE = Object.freeze({
   setback: '#77887b',
   road: '#8b8f8c',
   paving: '#ddd5b8',
+  terrace: '#d9cfbb',
   wallSide: '#f6f2ed',
   wallTop: '#574244',
   edge: '#3a2c2e',

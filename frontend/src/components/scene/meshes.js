@@ -11,7 +11,7 @@ import { SCENE, ZONE_COLORS } from '../../lib/theme.js'
 import { bounds } from '../../lib/geometry.js'
 import { HEIGHTS } from '../../lib/scene/model.js'
 
-const PLAIN = ['frame', 'door', 'frontDoor', 'timber', 'fabric', 'linen', 'white', 'metal', 'dark', 'car', 'windscreen', 'stone', 'kerb', 'road', 'paving']
+const PLAIN = ['frame', 'door', 'frontDoor', 'timber', 'fabric', 'linen', 'white', 'metal', 'dark', 'car', 'windscreen', 'stone', 'kerb', 'road', 'paving', 'terrace']
 const FLOOR_PLAIN = { wood: 'wood', tile: 'tile', paver: 'paver', stone: 'stone', plain: 'plain' }
 const ZONE_TINT = 0.45
 // Boxes are kept one by one, to be placed and measured, but drawn in batches.
@@ -115,14 +115,41 @@ export function buildPlan(model, materials) {
     return mesh
   }
 
-  const box = (part) => {
+  /** A box that stays whole whatever height the walls are cut at. */
+  const fixedBox = (part) => {
     const material = part.material === 'wall' ? materials.wallBox() : materials.get(part.material)
     const mesh = new Mesh(unitBox, material)
     mesh.position.set(part.x, part.base, -part.y)
     mesh.rotation.y = part.angle
     mesh.scale.set(part.length, part.top - part.base, part.width)
-    clamped.push({ mesh, base: part.base, top: part.top })
     return batched(shade(mesh, part.material !== 'glass', part.material !== 'glass'))
+  }
+  const box = (part) => {
+    const mesh = fixedBox(part)
+    clamped.push({ mesh, base: part.base, top: part.top })
+    return mesh
+  }
+  /** A door leaf, hung at its hinge and standing open. */
+  const hungLeaf = (leaf) => {
+    const pivot = new Group()
+    pivot.position.set(leaf.hinge.x, 0, -leaf.hinge.y)
+    pivot.rotation.y = leaf.open
+    const mesh = new Mesh(unitStick, materials.get(leaf.material))
+    mesh.position.y = leaf.base
+    mesh.scale.set(leaf.length, leaf.top - leaf.base, leaf.width)
+    pivot.add(batched(shade(mesh)))
+    return { pivot, mesh }
+  }
+  /** Walls exactly as the engine drew them, full height. */
+  const prismWalls = (outlines) => {
+    const solids = outlines.map((outline) => extrude(outline.boundary, outline.holes))
+    const edges = solids.map((solid) => new EdgesGeometry(solid, 30))
+    const faces = [0, 1].map((index) => mergeGeometries(solids.map((solid) => facesOf(solid, index))))
+    const walls = shade(new Mesh(own(mergeGeometries(faces, true)), materials.wallPrism()))
+    walls.scale.y = HEIGHTS.full
+    walls.add(new LineSegments(own(mergeGeometries(edges)), materials.edge()))
+    for (const geometry of [...solids, ...edges, ...faces]) geometry.dispose()
+    return walls
   }
 
   // ---- the land ---------------------------------------------------------
@@ -164,13 +191,31 @@ export function buildPlan(model, materials) {
   for (const ring of [...model.driveways, ...model.paths]) paving.add(shade(prism(ring, -0.01, 0.012, materials.get('paving')), false))
   root.add(paving)
 
+  // ---- the floor underneath, when this is a first floor --------------------
+  if (model.below) {
+    const under = new Group()
+    under.name = 'floor-below'
+    if (model.below.walls.length > 0) under.add(prismWalls(model.below.walls))
+    else for (const p of model.below.panels) under.add(fixedBox({ ...p, material: 'wall' }))
+    for (const f of model.below.fittings) {
+      for (const part of f.parts) under.add(fixedBox(part))
+      if (f.leaf) under.add(hungLeaf(f.leaf).pivot)
+    }
+    // its roof: what no room of this floor stands on is the terrace
+    if (model.below.roof) under.add(shade(prism(model.below.roof, HEIGHTS.full, model.lift, materials.get('terrace'))))
+    root.add(under)
+  }
+  const house = new Group() // this floor
+  house.position.y = model.lift ?? 0
+  root.add(house)
+
   // ---- the house, as pieces that can be moved ----------------------------
   const pieces = []
   const piece = (kind, id, points, meshes) => {
     const object = new Group()
     object.name = id
     if (meshes.length) object.add(...meshes)
-    root.add(object)
+    house.add(object)
     pieces.push({ kind, id, points, object })
     return object
   }
@@ -188,14 +233,8 @@ export function buildPlan(model, materials) {
   for (const f of model.fittings) {
     const object = piece('fittings', f.id, f.points, f.parts.map(box))
     if (!f.leaf) continue
-    const pivot = new Group()
-    pivot.position.set(f.leaf.hinge.x, 0, -f.leaf.hinge.y)
-    pivot.rotation.y = f.leaf.open
-    const mesh = new Mesh(unitStick, materials.get(f.leaf.material))
-    mesh.position.y = f.leaf.base
-    mesh.scale.set(f.leaf.length, f.leaf.top - f.leaf.base, f.leaf.width)
+    const { pivot, mesh } = hungLeaf(f.leaf)
     clamped.push({ mesh, base: f.leaf.base, top: f.leaf.top })
-    pivot.add(batched(shade(mesh)))
     object.add(pivot)
     const swing = Math.atan2(Math.sin(f.leaf.open - f.leaf.closed), Math.cos(f.leaf.open - f.leaf.closed))
     leaves.push({ id: f.id, pivot, open: f.leaf.open, closed: f.leaf.open - swing })
@@ -206,17 +245,11 @@ export function buildPlan(model, materials) {
   // ---- the walls exactly as the engine drew them --------------------------
   const exactWalls = new Group()
   if (model.walls.length > 0) {
-    const solids = model.walls.map((outline) => extrude(outline.boundary, outline.holes))
-    const edges = solids.map((solid) => new EdgesGeometry(solid, 30))
-    const faces = [0, 1].map((index) => mergeGeometries(solids.map((solid) => facesOf(solid, index))))
-    const walls = shade(new Mesh(own(mergeGeometries(faces, true)), materials.wallPrism()))
-    walls.scale.y = HEIGHTS.full
-    walls.add(new LineSegments(own(mergeGeometries(edges)), materials.edge()))
+    const walls = prismWalls(model.walls)
     clamped.push({ mesh: walls, base: 0, top: HEIGHTS.full })
     exactWalls.add(walls)
-    for (const geometry of [...solids, ...edges, ...faces]) geometry.dispose()
   }
-  root.add(exactWalls)
+  house.add(exactWalls)
 
   // ---- the highlight of a room -------------------------------------------
   const overlays = [0.16, 0.34].map((strength) => {
@@ -230,7 +263,7 @@ export function buildPlan(model, materials) {
     overlay.visible = !!floor
     if (!floor) return
     overlay.geometry = floor.geometry
-    overlay.position.y = floor.position.y + 0.004
+    overlay.position.y = house.position.y + floor.position.y + 0.004
     overlay.scale.copy(floor.scale)
   }
 

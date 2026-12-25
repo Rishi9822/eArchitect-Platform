@@ -1,5 +1,8 @@
-from pydantic import BaseModel, Field
+from typing import Dict
 
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.rates import LABOUR_KEY, MAX_LABOUR_PERCENT, MAX_RATE, RATE_KEYS
 from app.models.layout import LayoutCandidate
 from app.models.project import ProjectInput
 
@@ -13,13 +16,28 @@ class QuickEstimateRequest(BaseModel):
 
     project: ProjectInput
 
+    rate_overrides: Dict[str, float] = Field(
+        default_factory=dict,
+        max_length=len(RATE_KEYS),
+        description="The user's own rates, by rate key.",
+    )
 
-class LayoutEstimateRequest(BaseModel):
+    @field_validator("rate_overrides")
+    @classmethod
+    def known_and_sensible(cls, value: Dict[str, float]) -> Dict[str, float]:
+        for key, rate in value.items():
+            if key not in RATE_KEYS:
+                raise ValueError("Unknown rate.")
+            most = MAX_LABOUR_PERCENT if key == LABOUR_KEY else MAX_RATE
+            if not 0 <= rate <= most:          # also refuses NaN and infinity
+                raise ValueError(f"A rate must be between 0 and {most:g}.")
+        return value
+
+
+class LayoutEstimateRequest(QuickEstimateRequest):
     """
     Request model for estimating a selected geometry-engine layout.
     """
-
-    project: ProjectInput
 
     layout: LayoutCandidate
 
@@ -40,6 +58,11 @@ class EstimateSummary(BaseModel):
     )
 
     waste_cost: float = Field(
+        ge=0,
+        default=0,
+    )
+
+    fittings_cost: float = Field(
         ge=0,
         default=0,
     )
@@ -182,3 +205,9 @@ class EstimateResponse(BaseModel):
     waste: dict
 
     cost_summary: EstimateSummary
+
+    fittings: dict
+
+    rates: list[dict]
+
+    exclusions: list[str]
