@@ -225,7 +225,7 @@ export default function LayoutViewer({ result, candidate, units = 'sqft', svgRef
   )
 }
 
-function Shape({ shape }) {
+export function Shape({ shape }) {
   if (shape.center && shape.from === undefined) return <circle cx={shape.center.x} cy={-shape.center.y} r={shape.radius} />
   if (shape.center) {
     const at = (angle) => {

@@ -34,7 +34,7 @@ prefixes behind your reverse proxy, or set `VITE_ENGINE_URL` / `VITE_ESTIMATOR_U
 | `src/api/` | fetch client (timeouts, cancellation, normalised errors), engine + estimator calls, response validation |
 | `src/lib/` | geometry, validation (mirrors the engine's limits), presets, message text, exports |
 | `src/state/` | project reducer, local project store (sanitises everything it reads), generate hook |
-| `src/components/` | plot editor, programme form, layout viewer (SVG), results, estimate panel |
+| `src/components/` | plot editor, programme form, layout viewer (SVG), 3D view, results, estimate panel |
 | `src/pages/` | projects list, project editor (Plot → Rooms → Layouts → Cost), quick estimate |
 
 ## Look and flow
@@ -45,6 +45,26 @@ prefixes behind your reverse proxy, or set `VITE_ENGINE_URL` / `VITE_ESTIMATOR_U
   `sand` for highlights and warnings, `plum` for headings and information. Red is kept for errors. The drawings take their colours from
   `src/lib/theme.js`, because an exported SVG or PNG has no stylesheet.
 - "Will it fit?" on the Rooms step is a rough estimate made in the browser (`src/lib/summary.js`); the engine decides.
+
+## 3D view and assembly animation
+
+A newly generated plan is put together on screen: the plot is set out, then floors, wall pieces, doors and windows and
+furniture come in from the left and the right and settle exactly where the plan has them. It ends as a 3D model that can
+be turned, zoomed and looked into room by room. "2D plan" turns it back into the drawing; editing and exports use the
+drawing. It is a presentation of the finished plan: the engine does not build layouts in steps.
+
+| Path | What |
+|---|---|
+| `src/lib/scene/model.js` | what the model is made of, from the engine's geometry (heights are added here; a plan has none) |
+| `src/lib/scene/timeline.js` | when each piece sets off, from which side, and where it is at any moment |
+| `src/lib/scene/quality.js` | what the device can draw: `high`, `medium`, `low` (no shadows) or `none` |
+| `src/components/scene/` | three.js meshes and viewer, the 3D component, the 2D fallback animation |
+| `src/components/PlanStage.jsx` | chooses between 3D and drawing, and plays the assembly once per option |
+
+- `three` is loaded only when a 3D view is wanted (about 160 kB gzipped).
+- Frames are drawn only while something moves and the view is on screen. Boxes are instanced; a device that is too slow loses shadows.
+- Without WebGL 2 the drawing assembles itself instead. With "reduce motion" switched on, nothing moves.
+- To change the animation, change `PHASES` in `timeline.js`; 2D and 3D both follow it.
 
 ## Changing a plan
 
